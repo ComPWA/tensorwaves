@@ -321,7 +321,7 @@ def describe_UnbinnedNLL():
             assert abs(par_values[par_name] - par_value) < 4.0 * par_error
             assert par_value == pytest.approx(par_values[par_name], rel=0.1)
 
-    @pytest.mark.parametrize("backend", ["jax", "numba", "numpy", "tf"])
+    @pytest.mark.parametrize("backend", ["jax", "numba", "numpy", "tensorflow"])
     def it_broadcasts_array_valued_parameters(backend: str):
         x, mu, sigma = sp.symbols("x mu sigma")
         function = create_parametrized_function(
