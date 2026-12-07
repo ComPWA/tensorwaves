@@ -11,7 +11,7 @@
 [![Google Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/ComPWA/tensorwaves/blob/stable)
 [![Open in Visual Studio Code](https://img.shields.io/badge/vscode-open-blue?logo=visualstudiocode)](https://github.dev/ComPWA/tensorwaves)
 
-[![Documentation build status](https://readthedocs.org/projects/tensorwaves/badge/?version=latest)](https://tensorwaves.readthedocs.io)
+[![Documentation build status](https://img.shields.io/readthedocs/tensorwaves/latest)](https://tensorwaves.readthedocs.io)
 [![pre-commit.ci status](https://results.pre-commit.ci/badge/github/ComPWA/tensorwaves/main.svg)](https://results.pre-commit.ci/latest/github/ComPWA/tensorwaves/main)
 [![CI](https://github.com/ComPWA/tensorwaves/actions/workflows/ci.yml/badge.svg)](https://github.com/ComPWA/tensorwaves/actions/workflows/ci.yml)
 [![Test coverage](https://codecov.io/gh/ComPWA/tensorwaves/branch/main/graph/badge.svg)](https://codecov.io/gh/ComPWA/tensorwaves)
@@ -21,18 +21,11 @@
 [![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
 [![ty](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ty/main/assets/badge/v0.json)](https://github.com/astral-sh/ty)
 
-TensorWaves is a fitter package that optimizes mathematical models to data samples. The
-models can be any _symbolic_ mathematical expression that is then converted to any
-computational backend. In addition, TensorWaves provides functionality to generate toy
-Monte Carlo data samples. The package is developed in parallel with
-[AmpForm](https://github.com/ComPWA/ampform), which implements physics models, but its
-'lambdifying' mechanisms can in principle be used independently.
+TensorWaves is a fitter package that optimizes mathematical models to data samples. The models can be any _symbolic_ mathematical expression that is then converted to any computational backend. In addition, TensorWaves provides functionality to generate toy Monte Carlo data samples. The package is developed in parallel with [AmpForm](https://github.com/ComPWA/ampform), which implements physics models, but its 'lambdifying' mechanisms can in principle be used independently.
 
-All documentation can be found on
-[tensorwaves.rtfd.io](https://tensorwaves.readthedocs.io).
+All documentation can be found on [tensorwaves.rtfd.io](https://tensorwaves.readthedocs.io).
 
-For an overview of **upcoming releases and planned functionality**, see
-[here](https://github.com/ComPWA/tensorwaves/milestones?direction=asc&sort=title&state=open).
+For an overview of **upcoming releases and planned functionality**, see [here](https://github.com/ComPWA/tensorwaves/milestones?direction=asc&sort=title&state=open).
 
 ## Contribute
 
