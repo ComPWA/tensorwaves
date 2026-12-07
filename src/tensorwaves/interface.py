@@ -48,12 +48,12 @@ class ParametrizedFunction(Function[InputType, OutputType]):
     A `ParametrizedFunction` identifies certain variables in a mathematical expression
     as **parameters**. Remaining variables are considered **domain variables**. Domain
     variables are the first argument of the evaluation (see
-    :func:`~ParametrizedFunction.__call__`), while parameter values can be passed as
-    the second argument. Parameter values that are not provided at the call fall back
-    to the default values in :attr:`parameters`. A `ParametrizedFunction` is
-    immutable: a call never affects later calls, which makes it thread-safe and safe
-    to trace for JIT compilers like :code:`jax.jit`. Use :meth:`with_parameters` to
-    create a new function with different default parameter values.
+    :func:`~ParametrizedFunction.__call__`), while parameter values can be passed as the
+    second argument. Parameter values that are not provided at the call fall back to the
+    default values in :attr:`parameters`. A `ParametrizedFunction` is immutable: a call
+    never affects later calls, which makes it thread-safe and safe to trace for JIT
+    compilers like ``jax.jit``. Use :meth:`with_parameters` to create a new function
+    with different default parameter values.
 
     .. automethod:: __call__
     """
@@ -64,7 +64,7 @@ class ParametrizedFunction(Function[InputType, OutputType]):
         data: InputType,
         parameters: Mapping[str, ParameterValue] | None = None,
     ) -> OutputType:
-        """Evaluate the function over :code:`data` for these parameter values.
+        """Evaluate the function over ``data`` for these parameter values.
 
         Given parameter values are merged with the defaults in :attr:`parameters` for
         this evaluation only.
@@ -99,7 +99,7 @@ class Estimator(Function[Mapping[str, ParameterValue], float]):
     """
 
     @abstractmethod
-    def __call__(self, parameters: Mapping[str, ParameterValue]) -> float:  # ty:ignore[invalid-method-override]
+    def __call__(self, parameters: Mapping[str, ParameterValue]) -> float:  # ty:ignore[lost-keyword-for-regular-parameter]
         """Compute estimator value for this combination of parameter values."""
 
     @abstractmethod
@@ -142,7 +142,7 @@ class FitResult:
     :ref:`amplitude-analysis:Covariance matrix`.
     """
 
-    @parameter_errors.validator  # ty:ignore[unresolved-attribute]
+    @parameter_errors.validator  # ty:ignore[missing-attribute]
     def _check_parameter_errors(
         self, _: attrs.Attribute, value: dict[str, ParameterValue] | None
     ) -> None:
@@ -170,14 +170,14 @@ class FitResult:
                             with p.group(indent=1, open="{"):
                                 for key, val in value.items():
                                     p.breakable()
-                                    p.pretty(key)  # ty:ignore[unresolved-attribute]
+                                    p.pretty(key)  # ty:ignore[missing-attribute]
                                     p.text(": ")
-                                    p.pretty(val)  # ty:ignore[unresolved-attribute]
+                                    p.pretty(val)  # ty:ignore[missing-attribute]
                                     p.text(",")
                             p.breakable()
                             p.text("}")
                         else:
-                            p.pretty(value)  # ty:ignore[unresolved-attribute]
+                            p.pretty(value)  # ty:ignore[missing-attribute]
                         p.text(",")
             p.breakable()
             p.text(")")
@@ -246,7 +246,7 @@ class DataGenerator(ABC):
 
     @abstractmethod
     def generate(self, size: int, rng: RealNumberGenerator) -> DataSample:
-        r"""Generate a `.DataSample` with :code:`size` events.
+        r"""Generate a `.DataSample` with ``size`` events.
 
         Returns:
             A `tuple` of a `.DataSample` with an array of weights.
