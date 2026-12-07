@@ -10,10 +10,10 @@ import pytest
 import tensorwaves as tw
 from tensorwaves.data import (
     IntensityDistributionGenerator,
+    PhaseSpaceGenerator,
     SympyDataTransformer,
-    TFPhaseSpaceGenerator,
     TFUniformRealNumberGenerator,
-    TFWeightedPhaseSpaceGenerator,
+    WeightedPhaseSpaceGenerator,
 )
 from tensorwaves.function.sympy import create_parametrized_function
 
@@ -86,13 +86,15 @@ def generate_data(
 
     initial_state_mass = reaction.initial_state[-1].mass
     final_state_masses = {i: p.mass for i, p in final_state.items()}
-    phsp_generator = TFPhaseSpaceGenerator(initial_state_mass, final_state_masses)
+    phsp_generator = PhaseSpaceGenerator(
+        initial_state_mass, final_state_masses, backend="tensorflow"
+    )
     phsp = phsp_generator.generate(
         phsp_sample_size, rng=TFUniformRealNumberGenerator(seed=0)
     )
 
-    weighted_phsp_generator = TFWeightedPhaseSpaceGenerator(
-        initial_state_mass, final_state_masses
+    weighted_phsp_generator = WeightedPhaseSpaceGenerator(
+        initial_state_mass, final_state_masses, backend="tensorflow"
     )
     data_generator = IntensityDistributionGenerator(
         weighted_phsp_generator, function, domain_transformer=converter
@@ -124,6 +126,17 @@ def fit(
     return optimizer.optimize(estimator, initial_parameters)
 
 
+@pytest.fixture(scope="session")
+def model() -> HelicityModel:
+    return formulate_amplitude_model(
+        formalism="canonical-helicity",
+        initial_state=("J/psi(1S)", [-1, +1]),
+        final_state=["gamma", "pi0", "pi0"],
+        intermediate_states=["f(0)(500)", "f(0)(980)"],
+        interaction_types=["EM", "strong"],
+    )
+
+
 class TestJPsiToGammaPiPi:
     expected_data = {
         "p0": [
@@ -149,18 +162,8 @@ class TestJPsiToGammaPiPi:
         ],
     }
 
-    @pytest.fixture(scope="session")
-    def model(self) -> HelicityModel:
-        return formulate_amplitude_model(
-            formalism="canonical-helicity",
-            initial_state=("J/psi(1S)", [-1, +1]),
-            final_state=["gamma", "pi0", "pi0"],
-            intermediate_states=["f(0)(500)", "f(0)(980)"],
-            interaction_types=["EM", "strong"],
-        )
-
     @pytest.mark.benchmark(group="data", min_rounds=1)
-    @pytest.mark.parametrize("backend", ["jax", "numpy", "tf"])
+    @pytest.mark.parametrize("backend", ["jax", "numpy", "tensorflow"])
     @pytest.mark.parametrize("size", [10_000])
     def test_data(self, backend, benchmark, model, size):
         n_data = size

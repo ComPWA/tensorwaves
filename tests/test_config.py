@@ -131,6 +131,7 @@ print(jax.config.x64_enabled, estimator({{"a": 1.0}}).dtype.name)
             x64_enabled = precision == "float64"
             assert _run(code) == f"{x64_enabled} {precision}"
 
+    @pytest.mark.tensorflow
     def describe_tensorflow_precision():
         @pytest.mark.parametrize(
             argnames=("precision", "expected"),

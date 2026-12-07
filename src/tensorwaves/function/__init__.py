@@ -28,9 +28,8 @@ class BackendFunction(Protocol):
     Classes like `PositionalArgumentFunction` and `ParametrizedBackendFunction` wrap a
     pure function that takes positional argument arrays. This protocol gives access to
     that kernel and the backend it was compiled for, so that backend-native
-    transformations (such as :code:`jax.jit`, :code:`jax.grad`, or :code:`jax.vmap`)
-    can be applied to it and estimators can determine which computational backend to
-    use.
+    transformations (such as ``jax.jit``, ``jax.grad``, or ``jax.vmap``) can be applied
+    to it and estimators can determine which computational backend to use.
 
     >>> import sympy as sp
     >>> from tensorwaves.function.sympy import create_function
@@ -111,7 +110,9 @@ class PositionalArgumentFunction(Function[DataSample, Array]):
     :attr:`argument_order` redirect the keys in the `.DataSample` to the argument
     positions in its underlying :attr:`function`.
 
-    .. seealso:: :func:`.create_function`
+    .. seealso::
+
+        :func:`.create_function`
     """
 
     function: Callable[..., Array] = field(validator=_validate_arguments)
@@ -131,7 +132,9 @@ class PositionalArgumentFunction(Function[DataSample, Array]):
 class ParametrizedBackendFunction(ParametrizedFunction[DataSample, Array]):
     """Implements `.ParametrizedFunction` for a specific computational back-end.
 
-    .. seealso:: :func:`.create_parametrized_function`
+    .. seealso::
+
+        :func:`.create_parametrized_function`
     """
 
     def __init__(
