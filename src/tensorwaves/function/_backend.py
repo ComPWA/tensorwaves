@@ -35,9 +35,8 @@ def find_function(function_name: str, backend: str) -> Callable:
 def get_backend_modules(backend: str | tuple | dict) -> str | tuple | dict:
     """Preprocess the backend argument passed to `~sympy.utilities.lambdify.lambdify`.
 
-    In `~sympy.utilities.lambdify.lambdify` the backend is specified via the
-    :code:`modules` argument. Several back-ends can be specified by passing a `tuple` or
-    dict`.
+    In `~sympy.utilities.lambdify.lambdify` the backend is specified via the ``modules``
+    argument. Several back-ends can be specified by passing a `tuple` or dict`.
     """
     if isinstance(backend, str):
         if backend == "jax":
@@ -53,7 +52,7 @@ def get_backend_modules(backend: str | tuple | dict) -> str | tuple | dict:
 
             return np, np.__dict__
             # returning only np.__dict__ does not work well with conditionals
-        if backend in {"tensorflow", "tf"}:
+        if backend == "tensorflow":
             try:
                 tf = _initialize_tensorflow()
                 tnp = tf.experimental.numpy
@@ -64,7 +63,7 @@ def get_backend_modules(backend: str | tuple | dict) -> str | tuple | dict:
     return backend
 
 
-def get_jit_compile_dectorator(
+def get_jit_compile_decorator(
     backend: str, use_jit: bool | None
 ) -> Callable[[Callable[P, T]], Callable[P, T]]:
     if use_jit is None:
