@@ -12,6 +12,7 @@ from tensorwaves.data.transform import SympyDataTransformer
 from tensorwaves.estimator import ChiSquared, UnbinnedNLL, create_cached_function
 from tensorwaves.function import ParametrizedBackendFunction, PositionalArgumentFunction
 from tensorwaves.function.sympy import create_parametrized_function
+from tensorwaves.interface import ParametrizedFunction
 from tensorwaves.optimizer.minuit import Minuit2
 
 if TYPE_CHECKING:
@@ -132,6 +133,55 @@ def describe_ChiSquared():
             estimator({"a": 0.0, "b": b})
         assert trace_count == 1, "estimator was re-traced during evaluation"
         assert estimator({"a": 0.0, "b": 2.0}) == 0.0
+
+    def it_compiles_the_gradient_once_per_function():
+        import jax
+
+        trace_count = 0
+
+        def linear(a, b, x):
+            nonlocal trace_count
+            trace_count += 1
+            return a + b * x
+
+        function = ParametrizedBackendFunction(
+            jax.jit(linear),
+            argument_order=("a", "b", "x"),
+            parameters={"a": 0.0, "b": 1.0},
+            backend="jax",
+        )
+        x_data = {"x": np.array([0.0, 1.0, 2.0])}
+        y_data = np.array([0.0, 2.0, 4.0])
+        estimator = ChiSquared(function, x_data, y_data)
+        estimator.gradient({"a": 0.0, "b": 2.0})
+        n_traces = trace_count
+        new_estimator = ChiSquared(function, x_data, y_data)
+        gradient = new_estimator.gradient({"a": 0.0, "b": 2.0})
+        assert trace_count == n_traces, "gradient was recompiled for a new estimator"
+        assert gradient == pytest.approx({"a": 0.0, "b": 0.0})
+
+    def it_computes_the_gradient_of_an_unhashable_function():
+        class UnhashableFunction(ParametrizedFunction):
+            def __eq__(self, other: object) -> bool:
+                return isinstance(other, UnhashableFunction)
+
+            __hash__ = None
+
+            @property
+            def parameters(self) -> dict[str, ParameterValue]:
+                return {"a": 1.0}
+
+            def with_parameters(self, parameters):
+                return self
+
+            def __call__(self, data, parameters=None):
+                parameters = {**self.parameters, **(parameters or {})}
+                return parameters["a"] * data["x"]
+
+        x_data = {"x": np.array([0.0, 1.0, 2.0])}
+        estimator = ChiSquared(UnhashableFunction(), x_data, np.zeros(3), backend="jax")
+        gradient = estimator.gradient({"a": 1.0})
+        assert gradient["a"] == pytest.approx(2 * (1.0 + 4.0))
 
     @pytest.mark.parametrize("backend", ["jax", "numpy"])
     def it_infers_the_backend_from_the_function(backend: str):
