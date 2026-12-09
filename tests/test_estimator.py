@@ -214,6 +214,33 @@ def describe_create_cached_function():
 
 
 def describe_UnbinnedNLL():
+    def it_computes_the_weighted_likelihood_and_its_gradient():
+        x, a, b = sp.symbols("x a b")
+        function = create_parametrized_function(
+            a * x**2 + b, {a: 1.0, b: 0.5}, backend="jax"
+        )
+        data = {"x": np.array([0.1, 0.5, 0.9])}
+        phsp = {"x": np.linspace(0, 1, num=5), "weights": np.array([1, 2, 1, 2, 1.0])}
+        estimator = UnbinnedNLL(function, data, phsp, phsp_volume=2.0)
+
+        def expected_nll(a: float, b: float) -> float:
+            intensities = a * data["x"] ** 2 + b
+            phsp_intensities = phsp["weights"] * (a * phsp["x"] ** 2 + b)
+            normalization = 2.0 * np.mean(phsp_intensities)
+            return len(intensities) * np.log(normalization) - np.sum(
+                np.log(intensities)
+            )
+
+        assert estimator({"a": 1.0, "b": 0.5}) == pytest.approx(expected_nll(1.0, 0.5))
+        gradient = estimator.gradient({"a": 1.0, "b": 0.5})
+        step = 1e-6
+        assert gradient["a"] == pytest.approx(
+            (expected_nll(1.0 + step, 0.5) - expected_nll(1.0 - step, 0.5)) / (2 * step)
+        )
+        assert gradient["b"] == pytest.approx(
+            (expected_nll(1.0, 0.5 + step) - expected_nll(1.0, 0.5 - step)) / (2 * step)
+        )
+
     @pytest.mark.parametrize(
         ("function", "data", "true_params"),
         [
