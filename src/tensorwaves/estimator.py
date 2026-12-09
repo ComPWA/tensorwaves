@@ -207,10 +207,15 @@ def _convert_arrays_to_backend(data: DataSample, backend: str) -> DataSample:
 
 
 def _create_core_gradient(core: Callable, backend: str) -> Callable:
-    """Create a JIT-compiled gradient of an estimator core, w.r.t. its parameters."""
+    """Create a JIT-compiled gradient of an estimator core, w.r.t. its parameters.
+
+    The core takes the parameters, the function, and the data arguments. The function is
+    a static argument, so JAX compiles the gradient once per function object and reuses
+    it for every estimator that is created for the same function.
+    """
     if backend == "jax":
         jax = _import_jax()
-        raw_gradient = jax.jit(jax.grad(core, argnums=0))
+        raw_gradient = jax.jit(jax.grad(core, argnums=0), static_argnums=1)
 
         def gradient(
             parameters: Mapping[str, ParameterValue],
@@ -228,6 +233,62 @@ def _create_core_gradient(core: Callable, backend: str) -> Callable:
         raise NotImplementedError(msg)
 
     return raise_gradient_not_implemented
+
+
+class _HashableByIdentity:
+    """Wrap an unhashable function, so that it can be a static JIT argument."""
+
+    def __init__(self, function: Callable) -> None:
+        self.function = function
+
+    def __call__(self, data: DataSample, parameters: Mapping) -> FloatArray:
+        return self.function(data, parameters)
+
+
+def _as_static_argument(function: Callable) -> Callable:
+    try:
+        hash(function)
+    except TypeError:
+        return _HashableByIdentity(function)
+    return function
+
+
+@cache
+def _create_chi_squared_gradient(backend: str) -> Callable:
+    chi_squared = _create_chi_squared(backend)
+
+    def estimator(
+        parameters: Mapping[str, ParameterType],
+        function: ParametrizedFunction[DataSample, FloatArray],
+        domain: DataSample,
+        observed_values: Array,
+        weights: Array,
+    ) -> float:
+        computed_values = function(domain, parameters)
+        return chi_squared(computed_values, observed_values, weights)
+
+    return _create_core_gradient(estimator, backend)
+
+
+@cache
+def _create_unbinned_nll_gradient(backend: str) -> Callable:
+    unbinned_nll = _create_unbinned_nll(backend)
+
+    def estimator(  # ruff:ignore[too-many-arguments, too-many-positional-arguments]
+        parameters: Mapping[str, ParameterType],
+        function: ParametrizedFunction[DataSample, FloatArray],
+        data: DataSample,
+        phsp: DataSample,
+        phsp_weights: Array | None,
+        phsp_volume: float,
+    ) -> float:
+        bare_intensities = function(data, parameters)
+        phsp_intensities = function(phsp, parameters)
+        return unbinned_nll(
+            bare_intensities, phsp_intensities, phsp_weights, phsp_volume
+        )
+
+    return _create_core_gradient(estimator, backend)
 
 
 class ChiSquared(Estimator):
@@ -275,20 +336,10 @@ class ChiSquared(Estimator):
         )
         self.__observed_values = converted["observed_values"]
         self.__weights = converted["weights"]
-        chi_squared = _create_chi_squared(backend)
-
-        def estimator(
-            parameters: Mapping[str, ParameterType],
-            domain: DataSample,
-            observed_values: Array,
-            weights: Array,
-        ) -> float:
-            computed_values = function(domain, parameters)
-            return chi_squared(computed_values, observed_values, weights)
-
         self.__function = function
-        self.__chi_squared = chi_squared
-        self.__gradient = _create_core_gradient(estimator, backend)
+        self.__static_function = _as_static_argument(function)
+        self.__chi_squared = _create_chi_squared(backend)
+        self.__gradient = _create_chi_squared_gradient(backend)
 
     @overload
     def __call__(self, parameters: Mapping[str, ParameterValue]) -> float: ...
@@ -308,11 +359,9 @@ class ChiSquared(Estimator):
     def gradient(
         self, parameters: Mapping[str, ParameterValue]
     ) -> dict[str, ParameterValue]:
-        return self.__gradient(*self.__estimator_args(parameters))
-
-    def __estimator_args(self, parameters: Mapping[str, ParameterType]) -> tuple:
-        return (
+        return self.__gradient(
             _coerce_parameter_types(parameters),
+            self.__static_function,
             self.__domain,
             self.__observed_values,
             self.__weights,
@@ -374,23 +423,10 @@ class UnbinnedNLL(Estimator):
         self.__phsp = {k: v for k, v in converted_phsp.items() if k != "weights"}
         self.__phsp_weights = converted_phsp.get("weights")
         self.__phsp_volume = phsp_volume
-        unbinned_nll = _create_unbinned_nll(backend)
-
-        def estimator(
-            parameters: Mapping[str, ParameterType],
-            data: DataSample,
-            phsp: DataSample,
-            phsp_weights: Array | None,
-        ) -> float:
-            bare_intensities = function(data, parameters)
-            phsp_intensities = function(phsp, parameters)
-            return unbinned_nll(
-                bare_intensities, phsp_intensities, phsp_weights, phsp_volume
-            )
-
         self.__function = function
-        self.__unbinned_nll = unbinned_nll
-        self.__gradient = _create_core_gradient(estimator, backend)
+        self.__static_function = _as_static_argument(function)
+        self.__unbinned_nll = _create_unbinned_nll(backend)
+        self.__gradient = _create_unbinned_nll_gradient(backend)
 
     @overload
     def __call__(self, parameters: Mapping[str, ParameterValue]) -> float: ...
@@ -412,12 +448,11 @@ class UnbinnedNLL(Estimator):
     def gradient(
         self, parameters: Mapping[str, ParameterValue]
     ) -> dict[str, ParameterValue]:
-        return self.__gradient(*self.__estimator_args(parameters))
-
-    def __estimator_args(self, parameters: Mapping[str, ParameterType]) -> tuple:
-        return (
+        return self.__gradient(
             _coerce_parameter_types(parameters),
+            self.__static_function,
             self.__data,
             self.__phsp,
             self.__phsp_weights,
+            self.__phsp_volume,
         )
