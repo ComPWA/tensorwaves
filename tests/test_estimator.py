@@ -12,6 +12,7 @@ from tensorwaves.data.transform import SympyDataTransformer
 from tensorwaves.estimator import ChiSquared, UnbinnedNLL, create_cached_function
 from tensorwaves.function import ParametrizedBackendFunction, PositionalArgumentFunction
 from tensorwaves.function.sympy import create_parametrized_function
+from tensorwaves.interface import ParametrizedFunction
 from tensorwaves.optimizer.minuit import Minuit2
 
 if TYPE_CHECKING:
@@ -109,6 +110,79 @@ def describe_ChiSquared():
         )
         assert estimator({"a": 0, "b": 2}) == 2.5
 
+    def it_traces_the_jax_function_only_once():
+        import jax
+
+        trace_count = 0
+
+        def linear(a, b, x):
+            nonlocal trace_count
+            trace_count += 1
+            return a + b * x
+
+        function = ParametrizedBackendFunction(
+            jax.jit(linear),  # like functions from create_parametrized_function()
+            argument_order=("a", "b", "x"),
+            parameters={"a": 0.0, "b": 1.0},
+            backend="jax",
+        )
+        x_data = {"x": np.array([0.0, 1.0, 2.0])}
+        y_data = np.array([0.0, 2.0, 4.0])
+        estimator = ChiSquared(function, x_data, y_data)
+        for b in [1.0, 2.0, 3.0]:
+            estimator({"a": 0.0, "b": b})
+        assert trace_count == 1, "estimator was re-traced during evaluation"
+        assert estimator({"a": 0.0, "b": 2.0}) == 0.0
+
+    def it_compiles_the_gradient_once_per_function():
+        import jax
+
+        trace_count = 0
+
+        def linear(a, b, x):
+            nonlocal trace_count
+            trace_count += 1
+            return a + b * x
+
+        function = ParametrizedBackendFunction(
+            jax.jit(linear),
+            argument_order=("a", "b", "x"),
+            parameters={"a": 0.0, "b": 1.0},
+            backend="jax",
+        )
+        x_data = {"x": np.array([0.0, 1.0, 2.0])}
+        y_data = np.array([0.0, 2.0, 4.0])
+        estimator = ChiSquared(function, x_data, y_data)
+        estimator.gradient({"a": 0.0, "b": 2.0})
+        n_traces = trace_count
+        new_estimator = ChiSquared(function, x_data, y_data)
+        gradient = new_estimator.gradient({"a": 0.0, "b": 2.0})
+        assert trace_count == n_traces, "gradient was recompiled for a new estimator"
+        assert gradient == pytest.approx({"a": 0.0, "b": 0.0})
+
+    def it_computes_the_gradient_of_an_unhashable_function():
+        class UnhashableFunction(ParametrizedFunction):
+            def __eq__(self, other: object) -> bool:
+                return isinstance(other, UnhashableFunction)
+
+            __hash__ = None
+
+            @property
+            def parameters(self) -> dict[str, ParameterValue]:
+                return {"a": 1.0}
+
+            def with_parameters(self, parameters):
+                return self
+
+            def __call__(self, data, parameters=None):
+                parameters = {**self.parameters, **(parameters or {})}
+                return parameters["a"] * data["x"]
+
+        x_data = {"x": np.array([0.0, 1.0, 2.0])}
+        estimator = ChiSquared(UnhashableFunction(), x_data, np.zeros(3), backend="jax")
+        gradient = estimator.gradient({"a": 1.0})
+        assert gradient["a"] == pytest.approx(2 * (1.0 + 4.0))
+
     @pytest.mark.parametrize("backend", ["jax", "numpy"])
     def it_infers_the_backend_from_the_function(backend: str):
         x_data = {"x": np.array([0.0, 1.0, 2.0])}
@@ -190,6 +264,33 @@ def describe_create_cached_function():
 
 
 def describe_UnbinnedNLL():
+    def it_computes_the_weighted_likelihood_and_its_gradient():
+        x, a, b = sp.symbols("x a b")
+        function = create_parametrized_function(
+            a * x**2 + b, {a: 1.0, b: 0.5}, backend="jax"
+        )
+        data = {"x": np.array([0.1, 0.5, 0.9])}
+        phsp = {"x": np.linspace(0, 1, num=5), "weights": np.array([1, 2, 1, 2, 1.0])}
+        estimator = UnbinnedNLL(function, data, phsp, phsp_volume=2.0)
+
+        def expected_nll(a: float, b: float) -> float:
+            intensities = a * data["x"] ** 2 + b
+            phsp_intensities = phsp["weights"] * (a * phsp["x"] ** 2 + b)
+            normalization = 2.0 * np.mean(phsp_intensities)
+            return len(intensities) * np.log(normalization) - np.sum(
+                np.log(intensities)
+            )
+
+        assert estimator({"a": 1.0, "b": 0.5}) == pytest.approx(expected_nll(1.0, 0.5))
+        gradient = estimator.gradient({"a": 1.0, "b": 0.5})
+        step = 1e-6
+        assert gradient["a"] == pytest.approx(
+            (expected_nll(1.0 + step, 0.5) - expected_nll(1.0 - step, 0.5)) / (2 * step)
+        )
+        assert gradient["b"] == pytest.approx(
+            (expected_nll(1.0, 0.5 + step) - expected_nll(1.0, 0.5 - step)) / (2 * step)
+        )
+
     @pytest.mark.parametrize(
         ("function", "data", "true_params"),
         [
