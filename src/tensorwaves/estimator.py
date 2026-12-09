@@ -5,6 +5,7 @@ All estimators have to implement the `.Estimator` interface.
 
 from __future__ import annotations
 
+from functools import cache
 from typing import TYPE_CHECKING, overload
 
 from tensorwaves.config import _initialize_jax
@@ -149,11 +150,51 @@ def gradient_creator(
     return raise_gradient_not_implemented
 
 
-def _jit_estimator_core(core: Callable, backend: str) -> Callable:
+def _jit_compile(function: Callable, backend: str) -> Callable:
     if backend == "jax":
         jax = _import_jax()
-        return jax.jit(core)
-    return core
+        return jax.jit(function)
+    return function
+
+
+# The reductions are compiled separately from the intensity function: fusing them into
+# one XLA computation makes an estimator call about three times slower, and a new
+# closure per estimator would also recompile the whole model for every estimator. The
+# intensity function is already JIT-compiled per function object when it is created.
+@cache
+def _create_chi_squared(backend: str) -> Callable:
+    sum_function = find_function("sum", backend)
+
+    def chi_squared(
+        computed_values: Array, observed_values: Array, weights: Array
+    ) -> float | FloatArray:
+        chi_squared = weights * (computed_values - observed_values) ** 2
+        return sum_function(chi_squared, axis=-1)
+
+    return _jit_compile(chi_squared, backend)
+
+
+@cache
+def _create_unbinned_nll(backend: str) -> Callable:
+    mean_function = find_function("mean", backend)
+    sum_function = find_function("sum", backend)
+    log_function = find_function("log", backend)
+
+    def unbinned_nll(
+        bare_intensities: FloatArray,
+        phsp_intensities: FloatArray,
+        phsp_weights: Array | None,
+        phsp_volume: float,
+    ) -> float | FloatArray:
+        if phsp_weights is not None:
+            phsp_intensities *= phsp_weights
+        normalization_integral = phsp_volume * mean_function(phsp_intensities, axis=-1)
+        log_normalization = bare_intensities.shape[-1] * log_function(
+            normalization_integral
+        )
+        return log_normalization - sum_function(log_function(bare_intensities), axis=-1)
+
+    return _jit_compile(unbinned_nll, backend)
 
 
 def _convert_arrays_to_backend(data: DataSample, backend: str) -> DataSample:
@@ -208,7 +249,7 @@ class ChiSquared(Estimator):
         :math:`\sum_{i=1}^n`. By default, this is the backend of the ``function``, if it
         exposes one (see `.BackendFunction`).
 
-    On the JAX backend, the full estimator and its analytic :meth:`gradient` are
+    On the JAX backend, the analytic :meth:`gradient` of the full estimator is
     JIT-compiled once and cached over all further evaluations.
 
     .. seealso::
@@ -234,7 +275,7 @@ class ChiSquared(Estimator):
         )
         self.__observed_values = converted["observed_values"]
         self.__weights = converted["weights"]
-        sum_function = find_function("sum", backend)
+        chi_squared = _create_chi_squared(backend)
 
         def estimator(
             parameters: Mapping[str, ParameterType],
@@ -243,10 +284,10 @@ class ChiSquared(Estimator):
             weights: Array,
         ) -> float:
             computed_values = function(domain, parameters)
-            chi_squared = weights * (computed_values - observed_values) ** 2
-            return sum_function(chi_squared, axis=-1)
+            return chi_squared(computed_values, observed_values, weights)
 
-        self.__estimator = _jit_estimator_core(estimator, backend)
+        self.__function = function
+        self.__chi_squared = chi_squared
         self.__gradient = _create_core_gradient(estimator, backend)
 
     @overload
@@ -258,7 +299,11 @@ class ChiSquared(Estimator):
         self, parameters: Mapping[str, ParameterType]
     ) -> float | FloatArray: ...
     def __call__(self, parameters: Mapping[str, ParameterType]) -> float | FloatArray:
-        return self.__estimator(*self.__estimator_args(parameters))
+        parameters = _coerce_parameter_types(parameters)
+        computed_values = self.__function(self.__domain, parameters)
+        return self.__chi_squared(
+            computed_values, self.__observed_values, self.__weights
+        )
 
     def gradient(
         self, parameters: Mapping[str, ParameterValue]
@@ -307,7 +352,7 @@ class UnbinnedNLL(Estimator):
         be computed. By default, this is the backend of the ``function``, if it exposes
         one (see `.BackendFunction`).
 
-    On the JAX backend, the full estimator and its analytic :meth:`gradient` are
+    On the JAX backend, the analytic :meth:`gradient` of the full estimator is
     JIT-compiled once and cached over all further evaluations.
 
     .. seealso::
@@ -328,9 +373,8 @@ class UnbinnedNLL(Estimator):
         converted_phsp = _convert_arrays_to_backend(dict(phsp), backend)
         self.__phsp = {k: v for k, v in converted_phsp.items() if k != "weights"}
         self.__phsp_weights = converted_phsp.get("weights")
-        mean_function = find_function("mean", backend)
-        sum_function = find_function("sum", backend)
-        log_function = find_function("log", backend)
+        self.__phsp_volume = phsp_volume
+        unbinned_nll = _create_unbinned_nll(backend)
 
         def estimator(
             parameters: Mapping[str, ParameterType],
@@ -340,19 +384,12 @@ class UnbinnedNLL(Estimator):
         ) -> float:
             bare_intensities = function(data, parameters)
             phsp_intensities = function(phsp, parameters)
-            if phsp_weights is not None:
-                phsp_intensities *= phsp_weights
-            normalization_integral = phsp_volume * mean_function(
-                phsp_intensities, axis=-1
-            )
-            log_normalization = bare_intensities.shape[-1] * log_function(
-                normalization_integral
-            )
-            return log_normalization - sum_function(
-                log_function(bare_intensities), axis=-1
+            return unbinned_nll(
+                bare_intensities, phsp_intensities, phsp_weights, phsp_volume
             )
 
-        self.__estimator = _jit_estimator_core(estimator, backend)
+        self.__function = function
+        self.__unbinned_nll = unbinned_nll
         self.__gradient = _create_core_gradient(estimator, backend)
 
     @overload
@@ -364,7 +401,13 @@ class UnbinnedNLL(Estimator):
         self, parameters: Mapping[str, ParameterType]
     ) -> float | FloatArray: ...
     def __call__(self, parameters: Mapping[str, ParameterType]) -> float | FloatArray:
-        return self.__estimator(*self.__estimator_args(parameters))
+        parameters = _coerce_parameter_types(parameters)
+        return self.__unbinned_nll(
+            self.__function(self.__data, parameters),
+            self.__function(self.__phsp, parameters),
+            self.__phsp_weights,
+            self.__phsp_volume,
+        )
 
     def gradient(
         self, parameters: Mapping[str, ParameterValue]

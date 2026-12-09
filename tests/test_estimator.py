@@ -115,6 +115,8 @@ def describe_ChiSquared():
         np.testing.assert_allclose(estimator({"b": b_values}), [0.0, 5.0])
 
     def it_traces_the_jax_function_only_once():
+        import jax
+
         trace_count = 0
 
         def linear(a, b, x):
@@ -123,7 +125,7 @@ def describe_ChiSquared():
             return a + b * x
 
         function = ParametrizedBackendFunction(
-            linear,
+            jax.jit(linear),  # like functions from create_parametrized_function()
             argument_order=("a", "b", "x"),
             parameters={"a": 0.0, "b": 1.0},
             backend="jax",
