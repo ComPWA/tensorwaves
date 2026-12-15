@@ -5,10 +5,11 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import iminuit
 
+from tensorwaves.config import _initialize_jax
 from tensorwaves.interface import Estimator, FitResult, Optimizer, ParameterValue
 from tensorwaves.optimizer.callbacks import Callback, _create_log
 from tensorwaves.optimizer.parameter import ParameterFlattener
@@ -28,6 +29,9 @@ class Minuit2(Optimizer):
         :meth:`optimize` method.
     :param use_analytic_gradient: Use the :meth:`.Estimator.gradient` when calling
         :meth:`optimize`.
+    :param second_derivative: Supply the Hessian diagonal ("g2") or full Hessian
+        ("hessian"). Requires a JAX-traceable estimator and iminuit with second
+        derivative support. Also enables the analytic gradient.
     :param minuit_modifier: Modify the internal `iminuit.Minuit` optimizer that is
         constructed during the :meth:`optimize` call. See :ref:`usage/basics:Minuit2`
         for an example.
@@ -40,9 +44,15 @@ class Minuit2(Optimizer):
         use_analytic_gradient: bool = False,
         minuit_modifier: Callable[[iminuit.Minuit], None] | None = None,
         migrad_args: dict[str, Any] | None = None,
+        *,
+        second_derivative: Literal["g2", "hessian"] | None = None,
     ) -> None:
+        if second_derivative not in {None, "g2", "hessian"}:
+            msg = "second_derivative must be 'g2', 'hessian' or None"
+            raise ValueError(msg)
+        self.__second_derivative = second_derivative
         self.__callback = callback
-        self.__use_gradient = use_analytic_gradient
+        self.__use_gradient = use_analytic_gradient or second_derivative is not None
         if minuit_modifier is not None and not callable(minuit_modifier):
             msg = (
                 "minuit_modifier has to be a callable that takes a"
@@ -102,13 +112,20 @@ class Minuit2(Optimizer):
             update_parameters(pars)
             parameters = parameter_handler.unflatten(flattened_parameters)
             grad = estimator.gradient(parameters)
-            return parameter_handler.flatten(grad).values()
+            values = parameter_handler.flatten({
+                k: complex(v) if isinstance(parameters[k], complex) else v
+                for k, v in grad.items()
+            })
+            return [values[name] for name in flattened_parameters]
 
         minuit = iminuit.Minuit(
             wrapped_function,  # ty:ignore[invalid-argument-type]
             tuple(flattened_parameters.values()),
             grad=wrapped_gradient if self.__use_gradient else None,  # ty:ignore[invalid-argument-type]
             name=tuple(flattened_parameters),
+            **_curvature_kwargs(
+                estimator, initial_parameters, self.__second_derivative
+            ),
         )
         minuit.errors = tuple(
             0.1 * abs(x) if abs(x) else 0.1 for x in flattened_parameters.values()
@@ -154,3 +171,36 @@ class Minuit2(Optimizer):
             )
 
         return fit_result
+
+
+def _curvature_kwargs(
+    estimator: Estimator, initial: Mapping[str, ParameterValue], mode: str | None
+) -> dict[str, Any]:
+    """Differentiate in Minuit's real coordinates, including complex cross terms."""
+    if mode is None:
+        return {}
+    jax = _initialize_jax()
+    jnp = jax.numpy
+
+    def objective(pars: Any) -> float:
+        values = iter(pars)
+        parameters = {}
+        for name, start in initial.items():
+            value = next(values)
+            if isinstance(start, complex):
+                value += 1j * next(values)
+            parameters[name] = value
+        return estimator(parameters)
+
+    if mode == "hessian":
+        return {"hessian": jax.jit(jax.hessian(objective))}
+
+    @jax.jit
+    def diagonal(pars: Any) -> Any:
+        _, product = jax.linearize(jax.grad(objective), pars)
+        return jax.lax.map(
+            lambda i: product(jax.nn.one_hot(i, pars.size, dtype=pars.dtype))[i],
+            jnp.arange(pars.size),
+        )
+
+    return {"g2": diagonal}

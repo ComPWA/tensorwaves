@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from tensorwaves.interface import Estimator
 from tensorwaves.optimizer.minuit import Minuit2
 
 from . import (
@@ -15,8 +16,6 @@ from . import (
 
 if TYPE_CHECKING:
     from pytest_mock import MockerFixture
-
-    from tensorwaves.interface import Estimator
 
 
 def describe_Minuit2():
@@ -54,3 +53,27 @@ def describe_Minuit2():
                 assert value == pytest.approx(par_value, abs=3 * par_error)
         else:
             assert fit_result.minimum_valid is False
+
+
+@pytest.mark.parametrize("mode", ["g2", "hessian"])
+def test_second_derivative(mode):
+    pytest.importorskip("jax")
+    from tensorwaves.estimator import gradient_creator
+
+    def objective(p):
+        z = p["z"]
+        return (
+            (z.real + p["a"] - 3) ** 2 + 2 * (z.imag + 1) ** 2 + 3 * (p["a"] - 1) ** 2
+        )
+
+    class Quadratic(Estimator):
+        def __call__(self, parameters):
+            return objective(parameters)
+
+        def gradient(self, parameters):
+            return gradient_creator(objective, "jax")(parameters)
+
+    result = Minuit2(second_derivative=mode).optimize(Quadratic(), {"z": 0j, "a": 0.0})
+    assert result.minimum_valid
+    assert result.parameter_values == pytest.approx({"z": 2 - 1j, "a": 1}, abs=0.01)
+    assert getattr(result.specifics, f"n{mode}") > 0
