@@ -44,7 +44,8 @@ def _create_data(backend: Backend):
 
     import tensorflow.experimental.numpy as tnp  # ty: ignore[import-not-found]
 
-    return {"x": tnp.linspace(0, 10, num=1_000_000)}
+    # With integer bounds, TensorFlow 2.22+ ignores prefer_float32
+    return {"x": tnp.linspace(0.0, 10.0, num=1_000_000)}
 
 
 def _evaluate(function, data: DataSample, backend: Backend):

@@ -110,7 +110,7 @@ def _coerce_parameter_value(value: ParameterType) -> ParameterType:
     return value
 
 
-def _import_jax():  # ruff: ignore[missing-return-type-private-function]
+def _import_jax():  # ruff: ignore[missing-return-annotation-for-private-function]
     try:
         return _initialize_jax()
     except ImportError:  # pragma: no cover
@@ -274,7 +274,7 @@ def _create_chi_squared_gradient(backend: str) -> Callable:
 def _create_unbinned_nll_gradient(backend: str) -> Callable:
     unbinned_nll = _create_unbinned_nll(backend)
 
-    def estimator(  # ruff:ignore[too-many-arguments, too-many-positional-arguments]
+    def estimator(  # ruff:ignore[too-many-parameters, too-many-positional-parameters]
         parameters: Mapping[str, ParameterType],
         function: ParametrizedFunction[DataSample, FloatArray],
         data: DataSample,

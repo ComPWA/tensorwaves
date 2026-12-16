@@ -244,7 +244,7 @@ class CSVSummary(Callback, Loadable):
         if self.__iteration_step_size > 0:
             self.__latest_iteration = 0
         _close_stream(self.__stream)
-        self.__stream = open(self.__filename, "w", newline="")  # ruff:ignore[open-file-with-context-handler]
+        self.__stream = open(self.__filename, "w", newline="")  # ruff:ignore[open-file-without-context-manager]
         self.__writer = csv.DictWriter(
             self.__stream,
             fieldnames=list(self.__log_to_rowdict(logs)),
@@ -419,7 +419,7 @@ class YAMLSummary(Callback, Loadable):
 
     def on_optimize_start(self, logs: dict[str, Any] | None = None) -> None:
         _close_stream(self.__stream)
-        self.__stream = open(self.__filename, "w")  # ruff:ignore[open-file-with-context-handler]
+        self.__stream = open(self.__filename, "w")  # ruff:ignore[open-file-without-context-manager]
 
     def on_optimize_end(self, logs: dict[str, Any] | None = None) -> None:
         if logs is None:

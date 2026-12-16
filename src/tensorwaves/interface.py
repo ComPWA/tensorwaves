@@ -181,7 +181,7 @@ class FitResult:
     :ref:`amplitude-analysis:Covariance matrix`.
     """
 
-    @parameter_errors.validator  # ty:ignore[missing-attribute]
+    @parameter_errors.validator
     def _check_parameter_errors(
         self, _: attrs.Attribute, value: dict[str, ParameterValue] | None
     ) -> None:

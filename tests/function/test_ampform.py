@@ -22,10 +22,7 @@ def describe_ComplexSqrt():
             values = -4
         else:
             linspace = find_function("linspace", backend)
-            kwargs = {}
-            if backend == "tensorflow":
-                kwargs["dtype"] = find_function("complex64", backend)
-            values = linspace(-4, +4, 9, **kwargs)
+            values = linspace(-4, +4, 9)
         data = {"x": values}
         output_array = function(data)  # ty:ignore[invalid-argument-type]
         np.testing.assert_almost_equal(output_array, complex_sqrt(data["x"]))
