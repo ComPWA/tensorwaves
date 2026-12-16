@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import logging
 import time
+import warnings
 from typing import TYPE_CHECKING, Any, Literal
 
 import iminuit
@@ -31,7 +32,9 @@ class Minuit2(Optimizer):
         :meth:`optimize`.
     :param second_derivative: Supply the Hessian diagonal ("g2") or full Hessian
         ("hessian"). Requires a JAX-traceable estimator and iminuit with second
-        derivative support. Also enables the analytic gradient.
+        derivative support. Also enables the analytic gradient. The compiled derivative
+        functions are reused when :meth:`optimize` is called again with the same
+        estimator and the same parameter names.
     :param minuit_modifier: Modify the internal `iminuit.Minuit` optimizer that is
         constructed during the :meth:`optimize` call. See :ref:`usage/basics:Minuit2`
         for an example.
@@ -62,6 +65,7 @@ class Minuit2(Optimizer):
             raise TypeError(msg)
         self.__minuit_modifier = minuit_modifier
         self.__migrad_args = {} if migrad_args is None else migrad_args
+        self.__curvature_cache: tuple[Estimator, tuple, dict[str, Any]] | None = None
 
     def optimize(
         self,
@@ -118,15 +122,17 @@ class Minuit2(Optimizer):
             })
             return [values[name] for name in flattened_parameters]
 
-        minuit = iminuit.Minuit(
-            wrapped_function,  # ty:ignore[invalid-argument-type]
-            tuple(flattened_parameters.values()),
-            grad=wrapped_gradient if self.__use_gradient else None,  # ty:ignore[invalid-argument-type]
-            name=tuple(flattened_parameters),
-            **_curvature_kwargs(
-                estimator, initial_parameters, self.__second_derivative
-            ),
-        )
+        with warnings.catch_warnings():
+            # The Hessian diagonal is passed along with the full Hessian, see
+            # _curvature_kwargs, which iminuit reports as having no effect.
+            warnings.filterwarnings("ignore", message="hessian overrides g2")
+            minuit = iminuit.Minuit(
+                wrapped_function,  # ty:ignore[invalid-argument-type]
+                tuple(flattened_parameters.values()),
+                grad=wrapped_gradient if self.__use_gradient else None,  # ty:ignore[invalid-argument-type]
+                name=tuple(flattened_parameters),
+                **self.__get_curvature_kwargs(estimator, initial_parameters),
+            )
         minuit.errors = tuple(
             0.1 * abs(x) if abs(x) else 0.1 for x in flattened_parameters.values()
         )
@@ -172,6 +178,17 @@ class Minuit2(Optimizer):
 
         return fit_result
 
+    def __get_curvature_kwargs(
+        self, estimator: Estimator, initial: Mapping[str, ParameterValue]
+    ) -> dict[str, Any]:
+        signature = tuple((k, isinstance(v, complex)) for k, v in initial.items())
+        cache = self.__curvature_cache
+        if cache is not None and cache[0] is estimator and cache[1] == signature:
+            return cache[2]
+        kwargs = _curvature_kwargs(estimator, initial, self.__second_derivative)
+        self.__curvature_cache = (estimator, signature, kwargs)
+        return kwargs
+
 
 def _curvature_kwargs(
     estimator: Estimator, initial: Mapping[str, ParameterValue], mode: str | None
@@ -193,7 +210,10 @@ def _curvature_kwargs(
         return estimator(parameters)
 
     if mode == "hessian":
-        return {"hessian": jax.jit(jax.hessian(objective))}
+        hessian = jax.jit(jax.hessian(objective))
+        # Minuit2 asks for the diagonal without checking that it is available when
+        # the Hessian has a negative diagonal element at the starting point.
+        return {"hessian": hessian, "g2": lambda pars: jnp.diagonal(hessian(pars))}
 
     @jax.jit
     def diagonal(pars: Any) -> Any:

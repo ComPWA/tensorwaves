@@ -1,3 +1,4 @@
+# cspell: ignore nhessian
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
@@ -77,3 +78,47 @@ def test_second_derivative(mode):
     assert result.minimum_valid
     assert result.parameter_values == pytest.approx({"z": 2 - 1j, "a": 1}, abs=0.01)
     assert getattr(result.specifics, f"n{mode}") > 0
+
+
+def test_hessian_with_negative_diagonal():
+    pytest.importorskip("jax")
+    from tensorwaves.estimator import gradient_creator
+
+    def objective(p):
+        x, y = p["x"], p["y"]
+        return 100 * (y - x**2) ** 2 + (1 - x) ** 2
+
+    class NegativeCurvature(Estimator):
+        def __call__(self, parameters):
+            return objective(parameters)
+
+        def gradient(self, parameters):
+            return gradient_creator(objective, "jax")(parameters)
+
+    optimizer = Minuit2(second_derivative="hessian")
+    for _ in range(2):
+        result = optimizer.optimize(NegativeCurvature(), {"x": 0.5, "y": 2.0})
+        assert result.minimum_valid
+        assert result.parameter_values == pytest.approx({"x": 1, "y": 1}, abs=0.01)
+        assert getattr(result.specifics, "nhessian") > 0  # ruff: ignore[getattr-with-constant]
+
+
+def test_second_derivative_functions_are_reused(mocker: MockerFixture):
+    pytest.importorskip("jax")
+    from tensorwaves.optimizer import minuit
+
+    class Quadratic(Estimator):
+        def __call__(self, parameters):
+            return (parameters["a"] - 1) ** 2
+
+        def gradient(self, parameters):
+            return {"a": 2 * (parameters["a"] - 1)}
+
+    spy = mocker.spy(minuit, "_curvature_kwargs")
+    optimizer = Minuit2(second_derivative="g2")
+    estimator = Quadratic()
+    optimizer.optimize(estimator, {"a": 0.0})
+    optimizer.optimize(estimator, {"a": 3.0})
+    assert spy.call_count == 1
+    optimizer.optimize(Quadratic(), {"a": 3.0})
+    assert spy.call_count == 2
