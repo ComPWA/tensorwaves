@@ -66,7 +66,7 @@ tf = [
 
 [dependency-groups]
 dev = [
-    "ruff",
+    "ruff>=0.17.7",
     "ty",
     { include-group = "doc" },
     { include-group = "jupyter" },
@@ -504,22 +504,23 @@ ignore = [
     "PTH",
     "any-type",
     "call-datetime-now-without-tzinfo",
-    "if-else-block-instead-of-if-exp",
-    "incorrect-blank-line-before-class",
+    "docstring-section-name-without-colon",
+    "eval",
+    "if-else-assignment-to-same-variable",
+    "incorrect-blank-line-before-class-docstring",
     "line-too-long",
     "logging-f-string",
+    "manual-path-read",
+    "manual-path-write",
     "missing-copyright-notice",
-    "missing-dashed-underline-after-section",
-    "missing-section-name-colon",
+    "missing-docstring-section-underline",
     "missing-trailing-comma",
-    "multi-line-summary-second-line",
+    "multiline-docstring-summary-on-first-line",
     "mutable-class-default",
     "non-empty-init-module",
     "pytest-fixture-incorrect-parentheses-style",
-    "read-whole-file",
     "reimplemented-starmap",
     "single-line-implicit-string-concatenation",
-    "suspicious-eval-usage",
     "undocumented-magic-method",
     "undocumented-public-class",
     "undocumented-public-function",
@@ -527,7 +528,6 @@ ignore = [
     "undocumented-public-method",
     "unnecessary-collection-call",
     "unspecified-encoding",
-    "write-whole-file",
 ]
 select = ["ALL"]
 task-tags = ["cspell"]
@@ -571,7 +571,7 @@ extend-ignore-names = ["describe_*"]
     "suspicious-pickle-import",
     "suspicious-pickle-usage",
     "too-many-blank-lines",
-    "unused-method-argument",
+    "unused-method-parameter",
     "useless-expression",
     "useless-semicolon",
 ]
@@ -584,18 +584,18 @@ extend-ignore-names = ["describe_*"]
     "D",
     "T20",
     "assert",
-    "boolean-type-hint-positional-argument",
+    "boolean-annotated-positional-parameter",
     "float-equality-comparison",
     "implicit-namespace-package",
     "import-outside-top-level",
     "import-private-name",
     "magic-value-comparison",
-    "no-self-use",
     "private-member-access",
-    "too-many-arguments",
-    "too-many-positional-arguments",
+    "too-many-parameters",
+    "too-many-positional-parameters",
+    "unused-self",
 ]
-"callbacks.py" = ["unused-method-argument"]
+"callbacks.py" = ["unused-method-parameter"]
 "docs/*" = [
     "assert",
     "implicit-namespace-package",
@@ -616,20 +616,20 @@ extend-ignore-names = ["describe_*"]
     "D",
     "T20",
     "assert",
-    "boolean-type-hint-positional-argument",
+    "boolean-annotated-positional-parameter",
     "complex-structure",
     "float-equality-comparison",
     "implicit-namespace-package",
     "import-outside-top-level",
     "import-private-name",
     "magic-value-comparison",
-    "no-self-use",
     "private-member-access",
-    "too-many-arguments",
     "too-many-locals",
-    "too-many-positional-arguments",
+    "too-many-parameters",
+    "too-many-positional-parameters",
     "too-many-statements",
-    "unused-method-argument",
+    "unused-method-parameter",
+    "unused-self",
 ]
 
 [tool.ruff.lint.pydocstyle]
@@ -666,7 +666,7 @@ key-empty = "off"
 
 [[tool.tombi.schemas]]
 root = "tool.compwa.policy"
-path = "https://raw.githubusercontent.com/ComPWA/policy/0.10.9/compwa-policy.schema.json"
+path = "https://raw.githubusercontent.com/ComPWA/policy/0.10.11/compwa-policy.schema.json"
 include = ["pyproject.toml"]
 
 [[tool.ty.overrides]]
