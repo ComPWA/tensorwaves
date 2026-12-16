@@ -79,7 +79,7 @@ def create_function(
     )
 
 
-def create_parametrized_function(  # ruff:ignore[too-many-arguments]
+def create_parametrized_function(  # ruff:ignore[too-many-parameters]
     expression: sp.Expr,
     parameters: Mapping[sp.Basic, ParameterValue],
     backend: str,
@@ -192,7 +192,7 @@ def _get_free_symbols(expression: sp.Basic) -> set[sp.Basic]:
     return free_symbols - index_bases
 
 
-def _lambdify_normal_or_fast(  # ruff:ignore[too-many-arguments, too-many-positional-arguments]
+def _lambdify_normal_or_fast(  # ruff:ignore[too-many-parameters, too-many-positional-parameters]
     expression: sp.Expr,
     symbols: Sequence[sp.Basic],
     backend: str,
@@ -330,7 +330,7 @@ def _sympy_lambdify(
     )
 
 
-def fast_lambdify(  # ruff:ignore[too-many-arguments]
+def fast_lambdify(  # ruff:ignore[too-many-parameters]
     expression: sp.Expr,
     symbols: Sequence[sp.Basic],
     backend: str,
