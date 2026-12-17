@@ -117,6 +117,8 @@ def create_parametrized_function(  # ruff:ignore[too-many-parameters]
         ... )
         >>> array = np.linspace(0, 1, num=5)
         >>> data = {"x": array, "y": array}
+        >>> function(data).tolist()
+        [0.0, 0.09375, 0.375, 0.84375, 1.5]
         >>> function(data, {"b": 1}).tolist()
         [0.0, 0.0, 0.0, 0.0, 0.0]
         >>> function_b1 = function.with_parameters({"b": 1})
@@ -476,8 +478,8 @@ def prepare_caching(
 ) -> tuple[sp.Expr, dict[sp.Basic, sp.Expr]]:
     """Prepare an expression for optimizing with caching.
 
-    When fitting a `.ParametrizedFunction`, only its free
-    `.ParametrizedFunction.parameters` are updated on each iteration. This allows for an
+    When fitting a `.ParametrizedFunction`, only the values of its free
+    `.ParametrizedFunction.parameters` change between iterations. This allows for an
     optimization: all sub-expressions that are unaffected by these free parameters can
     be cached as a constant `.DataSample`. The strategy here is to create a top
     expression that contains only the parameters that are to be optimized.
