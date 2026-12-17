@@ -5,8 +5,12 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
+import sympy as sp
 
-from tensorwaves.estimator import gradient_creator
+from tensorwaves.estimator import ChiSquared, gradient_creator
+from tensorwaves.function.sympy import create_parametrized_function
+from tensorwaves.optimizer.minuit import Minuit2
+from tensorwaves.optimizer.scipy import ScipyMinimizer
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -148,3 +152,41 @@ def describe_gradient_creator():
         for params in params_cases:
             gradient_values = gradient(params)
             assert gradient_values == function.true_gradient(params)
+
+
+@pytest.mark.parametrize("optimizer_type", [Minuit2, ScipyMinimizer])
+def describe_optimize_with_analytic_gradient():
+    def it_is_independent_of_the_parameter_order(
+        optimizer_type: type[Minuit2 | ScipyMinimizer],
+    ):
+        x, a, b = sp.symbols("x a b")
+        function = create_parametrized_function(
+            a * x**2 + b, parameters={a: 1.0, b: 1.0}, backend="jax"
+        )
+        domain = {"x": np.linspace(0, 1, num=50)}
+        estimator = ChiSquared(
+            function, domain, observed_values=3 * domain["x"] ** 2 + 0.5, backend="jax"
+        )
+        optimizer = optimizer_type(use_analytic_gradient=True)
+        for initial_parameters in [{"a": 1.0, "b": 1.0}, {"b": 1.0, "a": 1.0}]:
+            fit_result = optimizer.optimize(estimator, initial_parameters)
+            assert fit_result.minimum_valid
+            assert fit_result.parameter_values == pytest.approx(
+                {"a": 3.0, "b": 0.5}, abs=1e-2
+            )
+
+    def it_optimizes_complex_parameters(
+        optimizer_type: type[Minuit2 | ScipyMinimizer],
+    ):
+        x, z, a = sp.symbols("x z a")
+        function = create_parametrized_function(
+            sp.Abs(z * x + 1) ** 2 + a, parameters={z: 1 + 1j, a: 0.0}, backend="jax"
+        )
+        domain = {"x": np.linspace(-1, 1, num=50)}
+        observed_values = np.abs((2 + 0.5j) * domain["x"] + 1) ** 2 + 0.3
+        estimator = ChiSquared(function, domain, observed_values, backend="jax")
+        optimizer = optimizer_type(use_analytic_gradient=True)
+        fit_result = optimizer.optimize(estimator, {"z": 1 + 1j, "a": 0.0})
+        assert fit_result.minimum_valid
+        assert fit_result.parameter_values["z"] == pytest.approx(2 + 0.5j, abs=1e-2)
+        assert fit_result.parameter_values["a"] == pytest.approx(0.3, abs=1e-2)
