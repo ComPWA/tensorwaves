@@ -18,7 +18,7 @@ from tensorwaves.interface import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Mapping
+    from collections.abc import Callable, Hashable, Iterable, Mapping
 
 
 @runtime_checkable
@@ -146,6 +146,7 @@ class ParametrizedBackendFunction(ParametrizedFunction[DataSample, Array]):
     ) -> None:
         self.__function = PositionalArgumentFunction(function, argument_order, backend)
         self.__parameters = dict(parameters)
+        self._compilation_cache: dict[Hashable, Callable] = {}
 
     def __call__(
         self,
@@ -178,12 +179,14 @@ class ParametrizedBackendFunction(ParametrizedFunction[DataSample, Array]):
         self, parameters: Mapping[str, ParameterValue]
     ) -> ParametrizedBackendFunction:
         self.__validate_parameters(parameters)
-        return ParametrizedBackendFunction(
+        new_function = ParametrizedBackendFunction(
             function=self.function,
             argument_order=self.argument_order,
             parameters={**self.__parameters, **parameters},
             backend=self.backend,
         )
+        new_function._compilation_cache = self._compilation_cache
+        return new_function
 
     def __validate_parameters(self, parameters: Mapping[str, ParameterType]) -> None:
         over_defined = set(parameters) - set(self.__parameters)

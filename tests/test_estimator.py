@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import gc
 import math
+import weakref
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -164,6 +166,50 @@ def describe_ChiSquared():
         gradient = new_estimator.gradient({"a": 0.0, "b": 2.0})
         assert trace_count == n_traces, "gradient was recompiled for a new estimator"
         assert gradient == pytest.approx({"a": 0.0, "b": 0.0})
+        shifted_function = function.with_parameters({"a": 1.0})
+        shifted_estimator = ChiSquared(shifted_function, x_data, y_data)
+        gradient = shifted_estimator.gradient({"b": 2.0})
+        assert trace_count == n_traces, "kernel was re-traced for new defaults"
+        assert gradient == pytest.approx({"b": 6.0})
+
+    def it_shares_the_compiled_gradient_with_derived_functions():
+        trace_count = 0
+
+        def linear(a, b, x):
+            nonlocal trace_count
+            trace_count += 1
+            return a + b * x
+
+        function = ParametrizedBackendFunction(
+            linear,
+            argument_order=("a", "b", "x"),
+            parameters={"a": 0.0, "b": 1.0},
+            backend="jax",
+        )
+        x_data = {"x": np.array([0.0, 1.0, 2.0])}
+        for default_value in [0.0, 1.0, 2.0]:
+            new_function = function.with_parameters({"a": default_value})
+            estimator = ChiSquared(new_function, x_data, np.zeros(3))
+            gradient = estimator.gradient({"b": 1.0})
+            assert gradient == pytest.approx({"b": 6 * default_value + 10})
+        assert trace_count == 1, "gradient was recompiled for a derived function"
+
+    def it_does_not_keep_the_function_alive():
+        x, a = sp.symbols("x a")
+        function = create_parametrized_function(a * x, {a: 1.0}, backend="jax")
+        estimator = ChiSquared(function, {"x": np.ones(3)}, np.zeros(3))
+        estimator.gradient({"a": 1.0})
+        reference = weakref.ref(function)
+        del function, estimator
+        gc.collect()
+        assert reference() is None
+
+    def it_rejects_unknown_parameters_in_the_gradient():
+        x, a = sp.symbols("x a")
+        function = create_parametrized_function(a * x, {a: 1.0}, backend="jax")
+        estimator = ChiSquared(function, {"x": np.ones(3)}, np.zeros(3))
+        with pytest.raises(ValueError, match="do not exist in function arguments"):
+            estimator.gradient({"c": 1.0})
 
     def it_computes_the_gradient_of_an_unhashable_function():
         class UnhashableFunction(ParametrizedFunction):
@@ -295,6 +341,16 @@ def describe_UnbinnedNLL():
         assert gradient["b"] == pytest.approx(
             (expected_nll(1.0, 0.5 + step) - expected_nll(1.0, 0.5 - step)) / (2 * step)
         )
+
+    def it_does_not_modify_the_phase_space_sample():
+        function = ParametrizedBackendFunction(
+            lambda x: x, argument_order=("x",), parameters={}
+        )
+        phsp = {"x": np.ones(4), "weights": np.full(4, 2.0)}
+        estimator = UnbinnedNLL(function, data={"x": np.ones(3)}, phsp=phsp)
+        assert estimator({}) == pytest.approx(3 * np.log(2))
+        assert estimator({}) == pytest.approx(3 * np.log(2))
+        np.testing.assert_array_equal(phsp["x"], np.ones(4))
 
     @pytest.mark.parametrize(
         ("function", "data", "true_params"),
