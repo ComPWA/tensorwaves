@@ -93,7 +93,9 @@ class ParametrizedFunction(Function[InputType, OutputType]):
 
         Given parameter values are merged with the defaults in :attr:`parameters` for
         this evaluation only. Parameter values may be arrays, as long as they broadcast
-        against the event arrays in ``data`` (see `.ParameterType`).
+        against the event arrays in ``data`` (see `.ParameterType`). An array of ``p``
+        parameter values therefore needs the shape ``(p, 1)``. An `Estimator` takes the
+        shape ``(p,)`` instead and adds the event axis itself.
         """
 
     @property

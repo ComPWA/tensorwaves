@@ -18,7 +18,7 @@ from tensorwaves.interface import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Mapping
+    from collections.abc import Callable, Hashable, Iterable, Mapping
 
 
 @runtime_checkable
@@ -132,6 +132,18 @@ class PositionalArgumentFunction(Function[DataSample, Array]):
 class ParametrizedBackendFunction(ParametrizedFunction[DataSample, Array]):
     """Implements `.ParametrizedFunction` for a specific computational back-end.
 
+    Arrays of parameter values need an additional axis, so that they broadcast against
+    the events in the `.DataSample`. The result has one row per parameter value.
+
+    >>> import numpy as np
+    >>> function = ParametrizedBackendFunction(
+    ...     lambda a, x: a * x, argument_order=("a", "x"), parameters={"a": 1.0}
+    ... )
+    >>> data = {"x": np.array([1.0, 2.0, 3.0])}
+    >>> a_values = np.array([1.0, 10.0])
+    >>> function(data, {"a": a_values[:, None]}).tolist()
+    [[1.0, 2.0, 3.0], [10.0, 20.0, 30.0]]
+
     .. seealso::
 
         :func:`.create_parametrized_function`
@@ -146,6 +158,7 @@ class ParametrizedBackendFunction(ParametrizedFunction[DataSample, Array]):
     ) -> None:
         self.__function = PositionalArgumentFunction(function, argument_order, backend)
         self.__parameters = dict(parameters)
+        self._compilation_cache: dict[Hashable, Callable] = {}
 
     def __call__(
         self,
@@ -178,12 +191,14 @@ class ParametrizedBackendFunction(ParametrizedFunction[DataSample, Array]):
         self, parameters: Mapping[str, ParameterValue]
     ) -> ParametrizedBackendFunction:
         self.__validate_parameters(parameters)
-        return ParametrizedBackendFunction(
+        new_function = ParametrizedBackendFunction(
             function=self.function,
             argument_order=self.argument_order,
             parameters={**self.__parameters, **parameters},
             backend=self.backend,
         )
+        new_function._compilation_cache = self._compilation_cache
+        return new_function
 
     def __validate_parameters(self, parameters: Mapping[str, ParameterType]) -> None:
         over_defined = set(parameters) - set(self.__parameters)
