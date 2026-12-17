@@ -76,7 +76,7 @@ def create_cached_function(
     return cached_function, cache_transformer
 
 
-def _determine_backend(function: ParametrizedFunction, backend: str | None) -> str:
+def _determine_backend(function: Callable, backend: str | None) -> str:
     if backend is not None:
         return backend
     function_backend = getattr(function, "backend", None)
@@ -87,8 +87,14 @@ def _determine_backend(function: ParametrizedFunction, backend: str | None) -> s
 
 def gradient_creator(
     function: Callable[[Mapping[str, ParameterValue]], ParameterValue],
-    backend: str,
+    backend: str | None = None,
 ) -> Callable[[Mapping[str, ParameterValue]], dict[str, ParameterValue]]:
+    """Create a function that computes the gradient with respect to the parameters.
+
+    If no ``backend`` is given, it is the backend that the ``function`` exposes through
+    a ``backend`` attribute (see `.BackendFunction`), or NumPy if there is none.
+    """
+    backend = _determine_backend(function, backend)
     if backend == "jax":
         try:
             jax = _initialize_jax()
