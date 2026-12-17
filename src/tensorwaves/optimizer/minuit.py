@@ -116,11 +116,7 @@ class Minuit2(Optimizer):
             update_parameters(pars)
             parameters = parameter_handler.unflatten(flattened_parameters)
             grad = estimator.gradient(parameters)
-            values = parameter_handler.flatten({
-                k: complex(v) if isinstance(parameters[k], complex) else v
-                for k, v in grad.items()
-            })
-            return [values[name] for name in flattened_parameters]
+            return parameter_handler.flatten_gradient(grad)
 
         with warnings.catch_warnings():
             # The Hessian diagonal is passed along with the full Hessian, see
