@@ -1,10 +1,14 @@
-# cspell: ignore nhessian
+# cspell: ignore Rosenbrock
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import numpy as np
 import pytest
+import sympy as sp
 
+from tensorwaves.estimator import ChiSquared, UnbinnedNLL
+from tensorwaves.function.sympy import create_parametrized_function
 from tensorwaves.interface import Estimator
 from tensorwaves.optimizer.minuit import Minuit2
 
@@ -16,6 +20,7 @@ from . import (
 )
 
 if TYPE_CHECKING:
+    import iminuit
     from pytest_mock import MockerFixture
 
 
@@ -55,70 +60,95 @@ def describe_Minuit2():
         else:
             assert fit_result.minimum_valid is False
 
+    @pytest.mark.parametrize("second_derivative", ["g2", "hessian"])
+    def describe_second_derivative():
+        def it_optimizes_complex_parameters(second_derivative):
+            x, z, a = sp.symbols("x z a")
+            function = create_parametrized_function(
+                sp.Abs(z * x + 1) ** 2 + a, {z: 1 + 1j, a: 0.0}, backend="jax"
+            )
+            domain = {"x": np.linspace(-1, 1, num=50)}
+            observed_values = np.abs((2 + 0.5j) * domain["x"] + 1) ** 2 + 0.3
+            estimator = ChiSquared(function, domain, observed_values)
+            optimizer = Minuit2(second_derivative=second_derivative)
+            result = optimizer.optimize(estimator, {"z": 1 + 1j, "a": 0.0})
+            assert result.minimum_valid
+            assert result.parameter_values["z"] == pytest.approx(2 + 0.5j, abs=0.01)
+            assert result.parameter_values["a"] == pytest.approx(0.3, abs=0.01)
+            assert getattr(result.specifics, f"n{second_derivative}") > 0
 
-@pytest.mark.parametrize("mode", ["g2", "hessian"])
-def test_second_derivative(mode):
-    pytest.importorskip("jax")
-    from tensorwaves.estimator import gradient_creator
+        def it_converges_from_a_negative_diagonal(second_derivative):
+            optimizer = Minuit2(second_derivative=second_derivative)
+            result = optimizer.optimize(Rosenbrock(), {"x": 0.5, "y": 2.0})
+            assert result.minimum_valid
+            assert result.parameter_values == pytest.approx({"x": 1, "y": 1}, abs=0.01)
 
-    def objective(p):
-        z = p["z"]
-        return (
-            (z.real + p["a"] - 3) ** 2 + 2 * (z.imag + 1) ** 2 + 3 * (p["a"] - 1) ** 2
+        def it_respects_limits(second_derivative):
+            def set_limits(minuit: iminuit.Minuit) -> None:
+                minuit.limits["y"] = (0, 5)
+
+            optimizer = Minuit2(
+                second_derivative=second_derivative, minuit_modifier=set_limits
+            )
+            result = optimizer.optimize(Rosenbrock(), {"x": 0.5, "y": 2.0})
+            assert result.minimum_valid
+            assert result.parameter_values == pytest.approx({"x": 1, "y": 1}, abs=0.01)
+
+        def it_respects_fixed_parameters(second_derivative):
+            def fix_x(minuit: iminuit.Minuit) -> None:
+                minuit.fixed["x"] = True
+
+            optimizer = Minuit2(
+                second_derivative=second_derivative, minuit_modifier=fix_x
+            )
+            result = optimizer.optimize(Rosenbrock(), {"x": 0.5, "y": 2.0})
+            assert result.minimum_valid
+            assert result.parameter_values == pytest.approx(
+                {"x": 0.5, "y": 0.25}, abs=0.01
+            )
+
+        def it_requires_a_hessian(second_derivative):
+            class NoHessian(Rosenbrock):
+                hessian = Estimator.hessian
+
+            optimizer = Minuit2(second_derivative=second_derivative)
+            with pytest.raises(NotImplementedError, match="NoHessian"):
+                optimizer.optimize(NoHessian(), {"x": 0.5, "y": 2.0})
+
+    def it_rejects_an_unknown_second_derivative():
+        with pytest.raises(ValueError, match="second_derivative must be"):
+            Minuit2(second_derivative="diagonal")  # ty:ignore[invalid-argument-type]
+
+    def it_does_not_accept_a_minimum_without_finite_errors():
+        x, m, s, b = sp.symbols("x m s b")
+        function = create_parametrized_function(
+            sp.exp(-(((x - m) / s) ** 2) / 2) + b,
+            parameters={m: 0.1, s: 1.2, b: 0.3},
+            backend="jax",
         )
+        rng = np.random.default_rng(seed=0)
+        estimator = UnbinnedNLL(
+            function,
+            data={"x": rng.normal(size=1_000)},
+            phsp={"x": np.linspace(-5, 5, num=10_000)},
+            phsp_volume=10,
+        )
+        optimizer = Minuit2(second_derivative="hessian")
+        result = optimizer.optimize(estimator, function.parameters)
+        assert result.parameter_errors is not None
+        assert np.isnan(result.parameter_errors["b"])
+        assert not result.minimum_valid
 
-    class Quadratic(Estimator):
-        def __call__(self, parameters):
-            return objective(parameters)
 
-        def gradient(self, parameters):
-            return gradient_creator(objective, "jax")(parameters)
-
-    result = Minuit2(second_derivative=mode).optimize(Quadratic(), {"z": 0j, "a": 0.0})
-    assert result.minimum_valid
-    assert result.parameter_values == pytest.approx({"z": 2 - 1j, "a": 1}, abs=0.01)
-    assert getattr(result.specifics, f"n{mode}") > 0
-
-
-def test_hessian_with_negative_diagonal():
-    pytest.importorskip("jax")
-    from tensorwaves.estimator import gradient_creator
-
-    def objective(p):
-        x, y = p["x"], p["y"]
+class Rosenbrock(Estimator):
+    def __call__(self, parameters):
+        x, y = parameters["x"], parameters["y"]
         return 100 * (y - x**2) ** 2 + (1 - x) ** 2
 
-    class NegativeCurvature(Estimator):
-        def __call__(self, parameters):
-            return objective(parameters)
+    def gradient(self, parameters):
+        x, y = parameters["x"], parameters["y"]
+        return {"x": -400 * x * (y - x**2) - 2 * (1 - x), "y": 200 * (y - x**2)}
 
-        def gradient(self, parameters):
-            return gradient_creator(objective, "jax")(parameters)
-
-    optimizer = Minuit2(second_derivative="hessian")
-    for _ in range(2):
-        result = optimizer.optimize(NegativeCurvature(), {"x": 0.5, "y": 2.0})
-        assert result.minimum_valid
-        assert result.parameter_values == pytest.approx({"x": 1, "y": 1}, abs=0.01)
-        assert getattr(result.specifics, "nhessian") > 0  # ruff: ignore[getattr-with-constant]
-
-
-def test_second_derivative_functions_are_reused(mocker: MockerFixture):
-    pytest.importorskip("jax")
-    from tensorwaves.optimizer import minuit
-
-    class Quadratic(Estimator):
-        def __call__(self, parameters):
-            return (parameters["a"] - 1) ** 2
-
-        def gradient(self, parameters):
-            return {"a": 2 * (parameters["a"] - 1)}
-
-    spy = mocker.spy(minuit, "_curvature_kwargs")
-    optimizer = Minuit2(second_derivative="g2")
-    estimator = Quadratic()
-    optimizer.optimize(estimator, {"a": 0.0})
-    optimizer.optimize(estimator, {"a": 3.0})
-    assert spy.call_count == 1
-    optimizer.optimize(Quadratic(), {"a": 3.0})
-    assert spy.call_count == 2
+    def hessian(self, parameters):
+        x, y = parameters["x"], parameters["y"]
+        return np.array([[1200 * x**2 - 400 * y + 2, -400 * x], [-400 * x, 200]])

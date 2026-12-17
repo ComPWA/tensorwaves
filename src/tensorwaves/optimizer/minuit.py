@@ -9,9 +9,15 @@ import warnings
 from typing import TYPE_CHECKING, Any, Literal
 
 import iminuit
+import numpy as np
 
-from tensorwaves.config import _initialize_jax
-from tensorwaves.interface import Estimator, FitResult, Optimizer, ParameterValue
+from tensorwaves.interface import (
+    Estimator,
+    FitResult,
+    FloatArray,
+    Optimizer,
+    ParameterValue,
+)
 from tensorwaves.optimizer.callbacks import Callback, _create_log
 from tensorwaves.optimizer.parameter import ParameterFlattener
 
@@ -31,10 +37,9 @@ class Minuit2(Optimizer):
     :param use_analytic_gradient: Use the :meth:`.Estimator.gradient` when calling
         :meth:`optimize`.
     :param second_derivative: Supply the Hessian diagonal ("g2") or full Hessian
-        ("hessian"). Requires a JAX-traceable estimator and iminuit with second
-        derivative support. Also enables the analytic gradient. The compiled derivative
-        functions are reused when :meth:`optimize` is called again with the same
-        estimator and the same parameter names.
+        ("hessian") from :meth:`.Estimator.hessian` when calling :meth:`optimize`. Also
+        enables the analytic gradient. Requires an iminuit version with support for
+        second derivatives.
     :param minuit_modifier: Modify the internal `iminuit.Minuit` optimizer that is
         constructed during the :meth:`optimize` call. See :ref:`usage/basics:Minuit2`
         for an example.
@@ -65,7 +70,6 @@ class Minuit2(Optimizer):
             raise TypeError(msg)
         self.__minuit_modifier = minuit_modifier
         self.__migrad_args = {} if migrad_args is None else migrad_args
-        self.__curvature_cache: tuple[Estimator, tuple, dict[str, Any]] | None = None
 
     def optimize(
         self,
@@ -119,15 +123,15 @@ class Minuit2(Optimizer):
             return parameter_handler.flatten_gradient(grad)
 
         with warnings.catch_warnings():
-            # The Hessian diagonal is passed along with the full Hessian, see
-            # _curvature_kwargs, which iminuit reports as having no effect.
             warnings.filterwarnings("ignore", message="hessian overrides g2")
             minuit = iminuit.Minuit(
                 wrapped_function,  # ty:ignore[invalid-argument-type]
                 tuple(flattened_parameters.values()),
                 grad=wrapped_gradient if self.__use_gradient else None,  # ty:ignore[invalid-argument-type]
                 name=tuple(flattened_parameters),
-                **self.__get_curvature_kwargs(estimator, initial_parameters),
+                **_create_second_derivatives(
+                    estimator, initial_parameters, self.__second_derivative
+                ),
             )
         minuit.errors = tuple(
             0.1 * abs(x) if abs(x) else 0.1 for x in flattened_parameters.values()
@@ -152,7 +156,7 @@ class Minuit2(Optimizer):
 
         assert minuit.fmin is not None  # ruff:ignore[assert]
         fit_result = FitResult(
-            minimum_valid=minuit.valid,
+            minimum_valid=_is_valid(minuit),
             execution_time=end_time - start_time,
             function_calls=minuit.fmin.nfcn,
             estimator_value=minuit.fmin.fval,
@@ -174,49 +178,34 @@ class Minuit2(Optimizer):
 
         return fit_result
 
-    def __get_curvature_kwargs(
-        self, estimator: Estimator, initial: Mapping[str, ParameterValue]
-    ) -> dict[str, Any]:
-        signature = tuple((k, isinstance(v, complex)) for k, v in initial.items())
-        cache = self.__curvature_cache
-        if cache is not None and cache[0] is estimator and cache[1] == signature:
-            return cache[2]
-        kwargs = _curvature_kwargs(estimator, initial, self.__second_derivative)
-        self.__curvature_cache = (estimator, signature, kwargs)
-        return kwargs
 
-
-def _curvature_kwargs(
-    estimator: Estimator, initial: Mapping[str, ParameterValue], mode: str | None
+def _create_second_derivatives(
+    estimator: Estimator,
+    initial_parameters: Mapping[str, ParameterValue],
+    mode: Literal["g2", "hessian"] | None,
 ) -> dict[str, Any]:
-    """Differentiate in Minuit's real coordinates, including complex cross terms."""
+    """Create the second-derivative arguments for `iminuit.Minuit`.
+
+    The full Hessian is accompanied by its diagonal, because Minuit2 asks for the
+    diagonal without checking that it is available when the Hessian has a negative
+    diagonal element at the starting point. This makes iminuit warn that the diagonal
+    has no effect.
+    """
     if mode is None:
         return {}
-    jax = _initialize_jax()
-    jnp = jax.numpy
+    parameter_handler = ParameterFlattener(initial_parameters)
+    names = tuple(parameter_handler.flatten(initial_parameters))
 
-    def objective(pars: Any) -> float:
-        values = iter(pars)
-        parameters = {}
-        for name, start in initial.items():
-            value = next(values)
-            if isinstance(start, complex):
-                value += 1j * next(values)
-            parameters[name] = value
-        return estimator(parameters)
+    def hessian(pars: list) -> FloatArray:
+        parameters = parameter_handler.unflatten(dict(zip(names, pars, strict=True)))
+        return estimator.hessian({**initial_parameters, **parameters})
 
+    second_derivatives: dict[str, Any] = {"g2": lambda pars: np.diagonal(hessian(pars))}
     if mode == "hessian":
-        hessian = jax.jit(jax.hessian(objective))
-        # Minuit2 asks for the diagonal without checking that it is available when
-        # the Hessian has a negative diagonal element at the starting point.
-        return {"hessian": hessian, "g2": lambda pars: jnp.diagonal(hessian(pars))}
+        second_derivatives["hessian"] = hessian
+    return second_derivatives
 
-    @jax.jit
-    def diagonal(pars: Any) -> Any:
-        _, product = jax.linearize(jax.grad(objective), pars)
-        return jax.lax.map(
-            lambda i: product(jax.nn.one_hot(i, pars.size, dtype=pars.dtype))[i],
-            jnp.arange(pars.size),
-        )
 
-    return {"g2": diagonal}
+def _is_valid(minuit: iminuit.Minuit) -> bool:
+    """Check validity, as iminuit can accept a minimum for which the errors are NaN."""
+    return minuit.valid and bool(np.all(np.isfinite(minuit.errors)))
