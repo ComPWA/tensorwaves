@@ -140,12 +140,12 @@ repos:
           )$
 
   - repo: https://github.com/astral-sh/ty-pre-commit
-    rev: v1.4.0
+    rev: v1.5.0
     hooks:
       - id: ty
         args: [--group=types, --no-default-groups]
 
   - repo: https://github.com/astral-sh/uv-pre-commit
-    rev: 0.13.16
+    rev: 0.13.17
     hooks:
       - id: uv-lock
