@@ -94,6 +94,9 @@ def describe_ChiSquared():
         assert estimator({}) == 0
         assert estimator({"b": 2}) == 5.0
         assert estimator({"a": 1, "b": 2}) == 14.0
+        assert linear_function.parameters == {"a": 0, "b": 1}, (
+            "estimator call is not pure"
+        )
 
     @pytest.mark.parametrize("backend", ["jax", "numpy", "tensorflow"])
     def it_scales_the_residuals_with_the_weights(backend: str, linear_function):
@@ -168,6 +171,16 @@ def describe_create_cached_function():
 
 
 def describe_UnbinnedNLL():
+    def it_does_not_modify_the_phase_space_sample():
+        function = ParametrizedBackendFunction(
+            lambda x: x, argument_order=("x",), parameters={}
+        )
+        phsp = {"x": np.ones(4), "weights": np.full(4, 2.0)}
+        estimator = UnbinnedNLL(function, data={"x": np.ones(3)}, phsp=phsp)
+        assert estimator({}) == pytest.approx(3 * np.log(2))
+        assert estimator({}) == pytest.approx(3 * np.log(2))
+        np.testing.assert_array_equal(phsp["x"], np.ones(4))
+
     @pytest.mark.parametrize(
         ("function", "data", "true_params"),
         [
@@ -247,6 +260,7 @@ def describe_UnbinnedNLL():
         true_params: dict[str, ParameterValue],
         phsp: DataSample,
     ):
+        original_parameters = function.parameters
         estimator = UnbinnedNLL(
             function,
             data,
@@ -258,6 +272,7 @@ def describe_UnbinnedNLL():
             estimator,
             initial_parameters=true_params,
         )
+        assert function.parameters == original_parameters, "optimize() is not pure"
 
         par_values = fit_result.parameter_values
         par_errors = fit_result.parameter_errors
