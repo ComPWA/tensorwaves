@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import time
 import warnings
 from typing import TYPE_CHECKING, Any, Literal
@@ -208,4 +209,4 @@ def _create_second_derivatives(
 
 def _is_valid(minuit: iminuit.Minuit) -> bool:
     """Check validity, as iminuit can accept a minimum for which the errors are NaN."""
-    return minuit.valid and bool(np.all(np.isfinite(minuit.errors)))
+    return minuit.valid and all(map(math.isfinite, minuit.errors))
