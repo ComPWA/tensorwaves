@@ -291,6 +291,16 @@ def describe_UnbinnedNLL():
             (expected_nll(1.0, 0.5 + step) - expected_nll(1.0, 0.5 - step)) / (2 * step)
         )
 
+    def it_does_not_modify_the_phase_space_sample():
+        function = ParametrizedBackendFunction(
+            lambda x: x, argument_order=("x",), parameters={}
+        )
+        phsp = {"x": np.ones(4), "weights": np.full(4, 2.0)}
+        estimator = UnbinnedNLL(function, data={"x": np.ones(3)}, phsp=phsp)
+        assert estimator({}) == pytest.approx(3 * np.log(2))
+        assert estimator({}) == pytest.approx(3 * np.log(2))
+        np.testing.assert_array_equal(phsp["x"], np.ones(4))
+
     @pytest.mark.parametrize(
         ("function", "data", "true_params"),
         [
