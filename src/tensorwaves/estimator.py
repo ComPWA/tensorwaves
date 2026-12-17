@@ -404,6 +404,21 @@ class UnbinnedNLL(Estimator):
     On the JAX backend, the analytic :meth:`gradient` of the full estimator is
     JIT-compiled once and cached over all further evaluations.
 
+    Arrays of parameter values are evaluated in a single call, for instance to propagate
+    uncertainties over bootstrapped parameter values. Each array has the shape ``(p,)``
+    and the result contains one estimator value per parameter point:
+
+    >>> import numpy as np
+    >>> import sympy as sp
+    >>> x, a = sp.symbols("x a")
+    >>> function = create_parametrized_function(1 + a * x, {a: 1.0}, backend="numpy")
+    >>> data = {"x": np.array([0.2, 0.5, 0.9])}
+    >>> phsp = {"x": np.linspace(0, 1, num=11)}
+    >>> estimator = UnbinnedNLL(function, data, phsp)
+    >>> bootstrapped_values = np.random.default_rng(seed=0).normal(1.0, 0.1, size=100)
+    >>> estimator({"a": bootstrapped_values}).shape
+    (100,)
+
     .. seealso::
 
         :doc:`/usage/unbinned-fit`

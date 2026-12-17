@@ -132,6 +132,18 @@ class PositionalArgumentFunction(Function[DataSample, Array]):
 class ParametrizedBackendFunction(ParametrizedFunction[DataSample, Array]):
     """Implements `.ParametrizedFunction` for a specific computational back-end.
 
+    Arrays of parameter values need an additional axis, so that they broadcast against
+    the events in the `.DataSample`. The result has one row per parameter value.
+
+    >>> import numpy as np
+    >>> function = ParametrizedBackendFunction(
+    ...     lambda a, x: a * x, argument_order=("a", "x"), parameters={"a": 1.0}
+    ... )
+    >>> data = {"x": np.array([1.0, 2.0, 3.0])}
+    >>> a_values = np.array([1.0, 10.0])
+    >>> function(data, {"a": a_values[:, None]}).tolist()
+    [[1.0, 2.0, 3.0], [10.0, 20.0, 30.0]]
+
     .. seealso::
 
         :func:`.create_parametrized_function`
