@@ -169,6 +169,20 @@ def describe_create_cached_function():
         cached_intensities = cached_function(cached_domain)
         np.testing.assert_allclose(intensities, cached_intensities)
 
+    def it_accepts_matrix_elements_as_variables(backend: str):
+        a = sp.Symbol("a")
+        M = sp.MatrixSymbol("M", 2, 2)  # ruff:ignore[non-lowercase-variable-in-function]
+        expression = a * M[0, 0] + sp.exp(M[1, 1])
+        parameters: dict[sp.Basic, ParameterValue] = {a: 1.5}
+        cached_function, cache_transformer = create_cached_function(
+            expression, parameters, backend, free_parameters={a}
+        )
+        function = create_parametrized_function(expression, parameters, backend)
+        domain = {"M[0, 0]": np.linspace(-1, +1, num=5), "M[1, 1]": np.ones(5)}
+        np.testing.assert_allclose(
+            cached_function(cache_transformer(domain)), function(domain)
+        )
+
 
 def describe_UnbinnedNLL():
     def it_does_not_modify_the_phase_space_sample():

@@ -166,6 +166,18 @@ def describe_prepare_caching():
         assert cache_expression == a * x + d * f0
         assert transformer_expressions == {x: x, f0: y**2}
 
+    def it_names_matrix_symbols_by_their_element():
+        M = sp.MatrixSymbol("M", 2, 2)  # ruff:ignore[non-lowercase-variable-in-function]
+        cache_expression, transformer_expressions = prepare_caching(
+            expression=a * M[0, 0] + sp.exp(M[1, 1]),
+            parameters={a: 1.0},
+            free_parameters={a},
+        )
+        f0 = sp.Symbol("f0")
+        m00, m11 = sp.Symbol("M[0, 0]"), sp.Symbol("M[1, 1]")
+        assert cache_expression == a * m00 + f0
+        assert transformer_expressions == {m00: m00, f0: sp.exp(m11)}
+
 
 def describe_split_expression():
     def it_splits_off_sub_expressions_within_the_complexity_range():
