@@ -214,6 +214,26 @@ def describe_ChiSquared():
         order = [2, 0, 1]
         np.testing.assert_allclose(hessian, expected[np.ix_(order, order)])
 
+    @pytest.mark.parametrize("chunk_size", [1, 2, 3, 5])
+    def it_computes_the_same_hessian_in_chunks(chunk_size):
+        x, z, a = sp.symbols("x z a")
+        function = create_parametrized_function(
+            sp.Abs(z) ** 2 * x + a * sp.re(z), {z: 1j, a: 1.0}, backend="jax"
+        )
+        data = {"x": np.linspace(1, 2, num=4)}
+        parameters = {"z": 0.5 - 2j, "a": 3.0}
+        expected = ChiSquared(function, data, np.zeros(4)).hessian(parameters)
+        estimator = ChiSquared(
+            function, data, np.zeros(4), hessian_chunk_size=chunk_size
+        )
+        np.testing.assert_allclose(estimator.hessian(parameters), expected)
+
+    def it_rejects_a_chunk_size_below_one():
+        x, a = sp.symbols("x a")
+        function = create_parametrized_function(a * x, {a: 1.0}, backend="jax")
+        with pytest.raises(ValueError, match="at least 1"):
+            ChiSquared(function, {"x": np.ones(3)}, np.zeros(3), hessian_chunk_size=0)
+
     def it_has_no_hessian_for_numpy():
         x, a = sp.symbols("x a")
         function = create_parametrized_function(a * x, {a: 1.0}, backend="numpy")

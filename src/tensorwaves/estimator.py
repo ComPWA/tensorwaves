@@ -6,7 +6,7 @@ All estimators have to implement the `.Estimator` interface.
 from __future__ import annotations
 
 from functools import cache
-from typing import TYPE_CHECKING, overload
+from typing import TYPE_CHECKING, Any, overload
 
 import numpy as np
 
@@ -254,8 +254,12 @@ def _create_hessian(
     create_core: Callable[[str], Callable],
     function: ParametrizedFunction[DataSample, FloatArray],
     backend: str,
+    chunk_size: int | None = None,
 ) -> Callable[..., FloatArray]:
     """Create a JIT-compiled Hessian of an estimator core, see `.Estimator.hessian`."""
+    if chunk_size is not None and chunk_size < 1:
+        msg = f"Hessian chunk size has to be at least 1, got {chunk_size}"
+        raise ValueError(msg)
     if backend != "jax":
 
         def raise_hessian_not_implemented(
@@ -284,10 +288,14 @@ def _create_hessian(
             }
             return objective(parameters, default_parameters, *data_args)
 
-        return jax.jit(jax.hessian(real_objective), static_argnums=1)
+        if chunk_size is None:
+            return jax.jit(jax.hessian(real_objective), static_argnums=1)
+        return jax.jit(_chunk_hessian(real_objective, chunk_size), static_argnums=1)
 
     compiled_hessian = _get_or_compile(
-        function, key=(create_core, "hessian"), compile_function=compile_hessian
+        function,
+        key=(create_core, "hessian", chunk_size),
+        compile_function=compile_hessian,
     )
 
     def hessian(
@@ -306,6 +314,27 @@ def _create_hessian(
             is_complex,
             function.parameters,
             *data_args,
+        )
+
+    return hessian
+
+
+def _chunk_hessian(objective: Callable[..., float], chunk_size: int) -> Callable:
+    """Create a Hessian that is computed for a limited number of columns at a time.
+
+    `jax.hessian` pushes all unit vectors through the gradient at once, so that its
+    memory grows with the number of parameters. Here, each column is a forward
+    derivative of the gradient along one unit vector and the columns are computed in
+    batches of ``chunk_size``.
+    """
+    jax = _import_jax()
+
+    def hessian(coordinates: Array, *args: Any) -> Array:
+        gradient = jax.grad(lambda x: objective(x, *args))
+        return jax.lax.map(
+            lambda tangent: jax.jvp(gradient, (coordinates,), (tangent,))[1],
+            jax.numpy.eye(coordinates.shape[0], dtype=coordinates.dtype),
+            batch_size=chunk_size,
         )
 
     return hessian
@@ -393,6 +422,10 @@ class ChiSquared(Estimator):
     :param backend: Computational backend with which to compute the sum
         :math:`\sum_{i=1}^n`. By default, this is the backend of the ``function``, if it
         exposes one (see `.BackendFunction`).
+    :param hessian_chunk_size: Number of columns of the :meth:`hessian` to compute at a
+        time. By default, all columns are computed at once, which is fastest, but takes
+        an amount of memory that grows with the number of parameters. A small chunk size
+        limits the memory to a few times that of the :meth:`gradient`.
 
     On the JAX backend, the analytic :meth:`gradient` and :meth:`hessian` of the full
     estimator are JIT-compiled once and cached over all further evaluations.
@@ -402,13 +435,15 @@ class ChiSquared(Estimator):
         :doc:`/usage/chi-squared`
     """
 
-    def __init__(
+    def __init__(  # ruff:ignore[too-many-parameters]
         self,
         function: ParametrizedFunction[DataSample, FloatArray],
         domain: DataSample,
         observed_values: Array,
         weights: Array | None = None,
         backend: str | None = None,
+        *,
+        hessian_chunk_size: int | None = None,
     ) -> None:
         backend = _determine_backend(function, backend)
         self.__domain = _convert_arrays_to_backend(domain, backend)
@@ -423,7 +458,9 @@ class ChiSquared(Estimator):
         self.__function = function
         self.__chi_squared = _create_chi_squared(backend)
         self.__gradient = _create_gradient(_create_chi_squared_core, function, backend)
-        self.__hessian = _create_hessian(_create_chi_squared_core, function, backend)
+        self.__hessian = _create_hessian(
+            _create_chi_squared_core, function, backend, hessian_chunk_size
+        )
 
     @overload
     def __call__(self, parameters: Mapping[str, ParameterValue]) -> float: ...
@@ -491,6 +528,10 @@ class UnbinnedNLL(Estimator):
     :param backend: The computational back-end with which the sums and averages should
         be computed. By default, this is the backend of the ``function``, if it exposes
         one (see `.BackendFunction`).
+    :param hessian_chunk_size: Number of columns of the :meth:`hessian` to compute at a
+        time. By default, all columns are computed at once, which is fastest, but takes
+        an amount of memory that grows with the number of parameters. A small chunk size
+        limits the memory to a few times that of the :meth:`gradient`.
 
     On the JAX backend, the analytic :meth:`gradient` and :meth:`hessian` of the full
     estimator are JIT-compiled once and cached over all further evaluations.
@@ -515,13 +556,15 @@ class UnbinnedNLL(Estimator):
         :doc:`/usage/unbinned-fit`
     """
 
-    def __init__(
+    def __init__(  # ruff:ignore[too-many-parameters]
         self,
         function: ParametrizedFunction[DataSample, FloatArray],
         data: DataSample,
         phsp: DataSample,
         phsp_volume: float = 1.0,
         backend: str | None = None,
+        *,
+        hessian_chunk_size: int | None = None,
     ) -> None:
         backend = _determine_backend(function, backend)
         self.__data = _convert_arrays_to_backend(dict(data), backend)
@@ -532,7 +575,9 @@ class UnbinnedNLL(Estimator):
         self.__function = function
         self.__unbinned_nll = _create_unbinned_nll(backend)
         self.__gradient = _create_gradient(_create_unbinned_nll_core, function, backend)
-        self.__hessian = _create_hessian(_create_unbinned_nll_core, function, backend)
+        self.__hessian = _create_hessian(
+            _create_unbinned_nll_core, function, backend, hessian_chunk_size
+        )
 
     @overload
     def __call__(self, parameters: Mapping[str, ParameterValue]) -> float: ...
