@@ -46,6 +46,12 @@ def describe_collect_constant_sub_expressions():
         sub_expressions = _collect_constant_sub_expressions(expression, free_symbols)
         assert sub_expressions == expected
 
+    def it_does_not_collect_the_base_of_a_free_indexed_symbol():
+        p = sp.IndexedBase("p")
+        expression = p[0] * sp.exp(x) + p[1] * sp.cos(x) ** 2
+        sub_expressions = _collect_constant_sub_expressions(expression, [p[0]])
+        assert sub_expressions == {sp.exp(x), p[1] * sp.cos(x) ** 2}
+
 
 def describe_create_function():
     @pytest.mark.parametrize("backend", ["jax", "math", "numpy", "tensorflow"])
