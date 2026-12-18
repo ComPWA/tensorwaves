@@ -513,6 +513,10 @@ def prepare_caching(
         :ref:`usage/caching:Extract constant sub-expressions`
     """
     expression = _substitute_matrix_elements(expression)
+    parameters = {
+        _substitute_matrix_elements(par): value for par, value in parameters.items()
+    }
+    free_parameters = {_substitute_matrix_elements(par) for par in free_parameters}
     free_parameter_values = {}
     fixed_parameter_values = {}
     for par, value in parameters.items():
