@@ -166,6 +166,21 @@ def describe_create_cached_function():
         cached_intensities = cached_function(cached_domain)
         np.testing.assert_allclose(intensities, cached_intensities)
 
+    def it_accepts_indexed_parameters(backend: str):
+        x = sp.Symbol("x")
+        p = sp.IndexedBase("p")
+        expression = p[0] * sp.exp(x) + p[1] * sp.cos(x) ** 2
+        parameters = {p[0]: 1.5, p[1]: -0.7}
+        cached_function, cache_transformer = create_cached_function(
+            expression, parameters, backend, free_parameters={p[0]}
+        )
+        assert set(cached_function.parameters) == {"p[0]"}
+        function = create_parametrized_function(expression, parameters, backend)
+        domain = {"x": np.linspace(-1, +1, num=5)}
+        np.testing.assert_allclose(
+            cached_function(cache_transformer(domain)), function(domain)
+        )
+
 
 def describe_UnbinnedNLL():
     @pytest.mark.parametrize(
