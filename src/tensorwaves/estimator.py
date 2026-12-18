@@ -5,7 +5,7 @@ All estimators have to implement the `.Estimator` interface.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal, get_args
 
 from tensorwaves.config import _initialize_jax
 from tensorwaves.data.transform import SympyDataTransformer
@@ -24,6 +24,13 @@ if TYPE_CHECKING:
 
     import numpy as np
     import sympy as sp
+
+EstimatorBackend = Literal["jax", "numba", "numpy", "tensorflow"]
+"""Computational backend with which an estimator can compute its sums.
+
+This set is smaller than what :func:`.create_function` accepts, because that function
+passes any other backend name on to :func:`~sympy.utilities.lambdify.lambdify`.
+"""
 
 
 def create_cached_function(
@@ -76,18 +83,30 @@ def create_cached_function(
     return cached_function, cache_transformer
 
 
-def _determine_backend(function: Callable, backend: str | None) -> str:
-    if backend is not None:
-        return backend
-    function_backend = getattr(function, "backend", None)
-    if function_backend is None:
+def _determine_backend(function: Callable, backend: str | None) -> EstimatorBackend:
+    """Select the backend of an estimator and check that estimators support it.
+
+    >>> _determine_backend(function=abs, backend=None)
+    'numpy'
+    >>> _determine_backend(function=abs, backend="math")
+    Traceback (most recent call last):
+        ...
+    ValueError: Backend must be one of ['jax', 'numba', 'numpy', 'tensorflow'], got "math"
+    """
+    if backend is None:
+        backend = getattr(function, "backend", None)
+    if backend is None:
         return "numpy"
-    return function_backend
+    supported_backends = get_args(EstimatorBackend)
+    if backend not in supported_backends:
+        msg = f'Backend must be one of {sorted(supported_backends)}, got "{backend}"'
+        raise ValueError(msg)
+    return backend  # ty:ignore[invalid-explicit-return]
 
 
 def gradient_creator(
     function: Callable[[Mapping[str, ParameterValue]], ParameterValue],
-    backend: str | None = None,
+    backend: EstimatorBackend | None = None,
 ) -> Callable[[Mapping[str, ParameterValue]], dict[str, ParameterValue]]:
     """Create a function that computes the gradient with respect to the parameters.
 
@@ -151,7 +170,7 @@ class ChiSquared(Estimator):
         domain: DataSample,
         observed_values: np.ndarray,
         weights: np.ndarray | None = None,
-        backend: str | None = None,
+        backend: EstimatorBackend | None = None,
     ) -> None:
         backend = _determine_backend(function, backend)
         self.__function = function
@@ -221,7 +240,7 @@ class UnbinnedNLL(Estimator):
         data: DataSample,
         phsp: DataSample,
         phsp_volume: float = 1.0,
-        backend: str | None = None,
+        backend: EstimatorBackend | None = None,
     ) -> None:
         backend = _determine_backend(function, backend)
         self.__data = dict(data)  # shallow copy

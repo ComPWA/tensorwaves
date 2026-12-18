@@ -15,6 +15,7 @@ from tensorwaves.function.sympy import create_parametrized_function
 from tensorwaves.optimizer.minuit import Minuit2
 
 if TYPE_CHECKING:
+    from tensorwaves.estimator import EstimatorBackend
     from tensorwaves.interface import DataSample, ParameterValue
 
 NUMPY_RNG = np.random.default_rng(12345)
@@ -89,7 +90,7 @@ def describe_ChiSquared():
     y_data = np.array([0, 1, 2])
 
     @pytest.mark.parametrize("backend", ["jax", "numpy", "tensorflow"])
-    def it_sums_the_squared_residuals(backend: str, linear_function):
+    def it_sums_the_squared_residuals(backend: EstimatorBackend, linear_function):
         estimator = ChiSquared(linear_function, x_data, y_data, backend=backend)
         assert estimator({}) == 0
         assert estimator({"b": 2}) == 5.0
@@ -99,7 +100,9 @@ def describe_ChiSquared():
         )
 
     @pytest.mark.parametrize("backend", ["jax", "numpy", "tensorflow"])
-    def it_scales_the_residuals_with_the_weights(backend: str, linear_function):
+    def it_scales_the_residuals_with_the_weights(
+        backend: EstimatorBackend, linear_function
+    ):
         estimator = ChiSquared(
             linear_function,
             x_data,

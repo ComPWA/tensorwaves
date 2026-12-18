@@ -22,6 +22,7 @@ if TYPE_CHECKING:
 
     from ampform.helicity import HelicityModel
 
+    from tensorwaves.estimator import EstimatorBackend
     from tensorwaves.function import ParametrizedBackendFunction
     from tensorwaves.interface import (
         DataSample,
@@ -113,7 +114,7 @@ def fit(
     phsp: DataSample,
     function: ParametrizedFunction[DataSample, np.ndarray],
     initial_parameters: Mapping[str, ParameterValue],
-    backend: str,
+    backend: EstimatorBackend,
 ) -> FitResult:
     estimator = tw.estimator.UnbinnedNLL(
         function,
