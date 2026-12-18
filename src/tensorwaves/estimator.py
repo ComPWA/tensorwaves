@@ -5,7 +5,7 @@ All estimators have to implement the `.Estimator` interface.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal, get_args
 
 from tensorwaves.config import _initialize_jax
 from tensorwaves.data.transform import SympyDataTransformer
@@ -24,6 +24,13 @@ if TYPE_CHECKING:
 
     import numpy as np
     import sympy as sp
+
+EstimatorBackend = Literal["jax", "numba", "numpy", "tensorflow"]
+"""Computational backend with which an estimator can compute its sums.
+
+This set is smaller than what :func:`.create_function` accepts, because that function
+passes any other backend name on to :func:`~sympy.utilities.lambdify.lambdify`.
+"""
 
 
 def create_cached_function(
@@ -76,10 +83,37 @@ def create_cached_function(
     return cached_function, cache_transformer
 
 
+def _determine_backend(function: Callable, backend: str | None) -> EstimatorBackend:
+    """Select the backend of an estimator and check that estimators support it.
+
+    >>> _determine_backend(function=abs, backend=None)
+    'numpy'
+    >>> _determine_backend(function=abs, backend="math")
+    Traceback (most recent call last):
+        ...
+    ValueError: Backend must be one of ['jax', 'numba', 'numpy', 'tensorflow'], got "math"
+    """
+    if backend is None:
+        backend = getattr(function, "backend", None)
+    if backend is None:
+        return "numpy"
+    supported_backends = get_args(EstimatorBackend)
+    if backend not in supported_backends:
+        msg = f'Backend must be one of {sorted(supported_backends)}, got "{backend}"'
+        raise ValueError(msg)
+    return backend  # ty:ignore[invalid-explicit-return]
+
+
 def gradient_creator(
     function: Callable[[Mapping[str, ParameterValue]], ParameterValue],
-    backend: str,
+    backend: EstimatorBackend | None = None,
 ) -> Callable[[Mapping[str, ParameterValue]], dict[str, ParameterValue]]:
+    """Create a function that computes the gradient with respect to the parameters.
+
+    If no ``backend`` is given, it is the backend that the ``function`` exposes through
+    a ``backend`` attribute (see `.BackendFunction`), or NumPy if there is none.
+    """
+    backend = _determine_backend(function, backend)
     if backend == "jax":
         try:
             jax = _initialize_jax()
@@ -122,7 +156,8 @@ class ChiSquared(Estimator):
         common choice is :math:`w_i = 1/\sigma_i^2`, with :math:`\sigma_i` the
         uncertainty in each measured value of :math:`y_i`.
     :param backend: Computational backend with which to compute the sum
-        :math:`\sum_{i=1}^n`.
+        :math:`\sum_{i=1}^n`. By default, this is the backend of the ``function``, if it
+        exposes one (see `.BackendFunction`).
 
     .. seealso::
 
@@ -135,8 +170,9 @@ class ChiSquared(Estimator):
         domain: DataSample,
         observed_values: np.ndarray,
         weights: np.ndarray | None = None,
-        backend: str = "numpy",
+        backend: EstimatorBackend | None = None,
     ) -> None:
+        backend = _determine_backend(function, backend)
         self.__function = function
         self.__domain = domain
         self.__observed_values = observed_values
@@ -190,7 +226,8 @@ class UnbinnedNLL(Estimator):
     :param phsp_volume: Optional phase space volume :math:`V`, used in the normalization
         factor. Default: :math:`V=1`.
     :param backend: The computational back-end with which the sums and averages should
-        be computed.
+        be computed. By default, this is the backend of the ``function``, if it exposes
+        one (see `.BackendFunction`).
 
     .. seealso::
 
@@ -203,8 +240,9 @@ class UnbinnedNLL(Estimator):
         data: DataSample,
         phsp: DataSample,
         phsp_volume: float = 1.0,
-        backend: str = "numpy",
+        backend: EstimatorBackend | None = None,
     ) -> None:
+        backend = _determine_backend(function, backend)
         self.__data = dict(data)  # shallow copy
         self.__phsp = {k: v for k, v in phsp.items() if k != "weights"}
         self.__phsp_weights = phsp.get("weights")
