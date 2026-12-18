@@ -6,12 +6,13 @@ import inspect
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 import attrs
-import numpy as np
 from attrs import field, frozen
 
 from tensorwaves.interface import (
+    Array,
     DataSample,
     Function,
+    ParameterType,
     ParameterValue,
     ParametrizedFunction,
 )
@@ -41,7 +42,7 @@ class BackendFunction(Protocol):
     """
 
     @property
-    def function(self) -> Callable[..., np.ndarray]:
+    def function(self) -> Callable[..., Array]:
         """Backend-native function that takes positional arguments only."""
 
     @property
@@ -100,7 +101,7 @@ def _to_tuple(argument_order: Iterable[str]) -> tuple[str, ...]:
 
 
 @frozen
-class PositionalArgumentFunction(Function[DataSample, np.ndarray]):
+class PositionalArgumentFunction(Function[DataSample, Array]):
     """Wrapper around a function with positional arguments.
 
     This class provides a :meth:`~.Function.__call__` that can take a `.DataSample` for
@@ -114,7 +115,7 @@ class PositionalArgumentFunction(Function[DataSample, np.ndarray]):
         :func:`.create_function`
     """
 
-    function: Callable[..., np.ndarray] = field(validator=_validate_arguments)
+    function: Callable[..., Array] = field(validator=_validate_arguments)
     """A function with positional arguments only."""
     argument_order: tuple[str, ...] = field(
         converter=_to_tuple, validator=[_all_str, _all_unique]
@@ -123,13 +124,25 @@ class PositionalArgumentFunction(Function[DataSample, np.ndarray]):
     backend: str | None = None
     """Name of the computational backend that :attr:`function` was compiled for."""
 
-    def __call__(self, data: DataSample) -> np.ndarray:
+    def __call__(self, data: DataSample) -> Array:
         args = [data[var_name] for var_name in self.argument_order]
         return self.function(*args)
 
 
-class ParametrizedBackendFunction(ParametrizedFunction[DataSample, np.ndarray]):
+class ParametrizedBackendFunction(ParametrizedFunction[DataSample, Array]):
     """Implements `.ParametrizedFunction` for a specific computational back-end.
+
+    Arrays of parameter values need an additional axis, so that they broadcast against
+    the events in the `.DataSample`. The result has one row per parameter value.
+
+    >>> import numpy as np
+    >>> function = ParametrizedBackendFunction(
+    ...     lambda a, x: a * x, argument_order=("a", "x"), parameters={"a": 1.0}
+    ... )
+    >>> data = {"x": np.array([1.0, 2.0, 3.0])}
+    >>> a_values = np.array([1.0, 10.0])
+    >>> function(data, {"a": a_values[:, None]}).tolist()
+    [[1.0, 2.0, 3.0], [10.0, 20.0, 30.0]]
 
     .. seealso::
 
@@ -138,7 +151,7 @@ class ParametrizedBackendFunction(ParametrizedFunction[DataSample, np.ndarray]):
 
     def __init__(
         self,
-        function: Callable[..., np.ndarray],
+        function: Callable[..., Array],
         argument_order: Iterable[str],
         parameters: Mapping[str, ParameterValue],
         backend: str | None = None,
@@ -150,13 +163,16 @@ class ParametrizedBackendFunction(ParametrizedFunction[DataSample, np.ndarray]):
     def __call__(
         self,
         data: DataSample,
-        parameters: Mapping[str, ParameterValue] | None = None,
-    ) -> np.ndarray:
-        extended_data = {**data, **self.__merge_parameters(parameters)}
-        return self.__function(extended_data)  # ty:ignore[invalid-argument-type]
+        parameters: Mapping[str, ParameterType] | None = None,
+    ) -> Array:
+        extended_data: dict = {**data, **self.__parameters}
+        if parameters is not None:
+            self.__validate_parameters(parameters)
+            extended_data.update(parameters)
+        return self.__function(extended_data)
 
     @property
-    def function(self) -> Callable[..., np.ndarray]:
+    def function(self) -> Callable[..., Array]:
         return self.__function.function
 
     @property
@@ -174,20 +190,17 @@ class ParametrizedBackendFunction(ParametrizedFunction[DataSample, np.ndarray]):
     def with_parameters(
         self, parameters: Mapping[str, ParameterValue]
     ) -> ParametrizedBackendFunction:
+        self.__validate_parameters(parameters)
         new_function = ParametrizedBackendFunction(
             function=self.function,
             argument_order=self.argument_order,
-            parameters=self.__merge_parameters(parameters),
+            parameters={**self.__parameters, **parameters},
             backend=self.backend,
         )
         new_function._compilation_cache = self._compilation_cache
         return new_function
 
-    def __merge_parameters(
-        self, parameters: Mapping[str, ParameterValue] | None
-    ) -> dict[str, ParameterValue]:
-        if parameters is None:
-            return self.__parameters
+    def __validate_parameters(self, parameters: Mapping[str, ParameterType]) -> None:
         over_defined = set(parameters) - set(self.__parameters)
         if over_defined:
             sep = "\n    "
@@ -197,7 +210,6 @@ class ParametrizedBackendFunction(ParametrizedFunction[DataSample, np.ndarray]):
                 f" Expecting one of:{sep}{parameter_listing}"
             )
             raise ValueError(msg)
-        return {**self.__parameters, **parameters}
 
 
 def get_source_code(function: Function) -> str:

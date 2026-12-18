@@ -6,16 +6,19 @@ All estimators have to implement the `.Estimator` interface.
 from __future__ import annotations
 
 from functools import cache
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, overload
 
 from tensorwaves.config import _initialize_jax
 from tensorwaves.data.transform import SympyDataTransformer
 from tensorwaves.function._backend import find_function, raise_missing_module_error
 from tensorwaves.function.sympy import create_parametrized_function, prepare_caching
 from tensorwaves.interface import (
+    Array,
     DataSample,
     DataTransformer,
     Estimator,
+    FloatArray,
+    ParameterType,
     ParameterValue,
     ParametrizedFunction,
 )
@@ -23,7 +26,6 @@ from tensorwaves.interface import (
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
 
-    import numpy as np
     import sympy as sp
 
 
@@ -34,7 +36,7 @@ def create_cached_function(
     free_parameters: Iterable[sp.Basic],
     *,
     use_cse: bool = True,
-) -> tuple[ParametrizedFunction[DataSample, np.ndarray], DataTransformer]:
+) -> tuple[ParametrizedFunction[DataSample, Array], DataTransformer]:
     """Create a function and data transformer for cached computations.
 
     Once it is known which parameters in an expression are to be optimized, this
@@ -87,14 +89,25 @@ def _determine_backend(function: Callable, backend: str | None) -> str:
 
 
 def _coerce_parameter_types(
-    parameters: Mapping[str, ParameterValue],
-) -> dict[str, ParameterValue]:
-    # normalize to float/complex so that JIT compilers see stable input types
-    # (an int value would otherwise trigger a re-trace once it becomes a float)
-    return {
-        name: complex(value) if isinstance(value, complex) else float(value)
-        for name, value in parameters.items()
-    }
+    parameters: Mapping[str, ParameterType],
+) -> dict[str, ParameterType]:
+    return {name: _coerce_parameter_value(value) for name, value in parameters.items()}
+
+
+def _coerce_parameter_value(value: ParameterType) -> ParameterType:
+    """Normalize values for stable JIT inputs and event-axis broadcasting.
+
+    Scalars are converted to ``float`` or ``complex`` so that a change from an integer
+    value does not trigger retracing. Parameter arrays receive a new trailing axis so
+    that they broadcast against the data samples' event axis.
+    """
+    if isinstance(value, complex):
+        return complex(value)
+    if isinstance(value, (int, float)):
+        return float(value)
+    if getattr(value, "ndim", 0) >= 1:
+        return value[..., None]
+    return value
 
 
 def _import_jax():  # ruff: ignore[missing-return-annotation-for-private-function]
@@ -159,9 +172,10 @@ def _create_chi_squared(backend: str) -> Callable:
     sum_function = find_function("sum", backend)
 
     def chi_squared(
-        computed_values: np.ndarray, observed_values: np.ndarray, weights: np.ndarray
-    ) -> float:
-        return sum_function(weights * (computed_values - observed_values) ** 2)
+        computed_values: Array, observed_values: Array, weights: Array
+    ) -> float | FloatArray:
+        chi_squared = weights * (computed_values - observed_values) ** 2
+        return sum_function(chi_squared, axis=-1)
 
     return _jit_compile(chi_squared, backend)
 
@@ -173,16 +187,18 @@ def _create_unbinned_nll(backend: str) -> Callable:
     log_function = find_function("log", backend)
 
     def unbinned_nll(
-        bare_intensities: np.ndarray,
-        phsp_intensities: np.ndarray,
-        phsp_weights: np.ndarray | None,
+        bare_intensities: FloatArray,
+        phsp_intensities: FloatArray,
+        phsp_weights: Array | None,
         phsp_volume: float,
-    ) -> float:
+    ) -> float | FloatArray:
         if phsp_weights is not None:
             phsp_intensities = phsp_weights * phsp_intensities
-        normalization_integral = phsp_volume * mean_function(phsp_intensities)
-        log_normalization = len(bare_intensities) * log_function(normalization_integral)
-        return log_normalization - sum_function(log_function(bare_intensities))
+        normalization_integral = phsp_volume * mean_function(phsp_intensities, axis=-1)
+        log_normalization = bare_intensities.shape[-1] * log_function(
+            normalization_integral
+        )
+        return log_normalization - sum_function(log_function(bare_intensities), axis=-1)
 
     return _jit_compile(unbinned_nll, backend)
 
@@ -198,7 +214,7 @@ def _convert_arrays_to_backend(data: DataSample, backend: str) -> DataSample:
 
 def _create_gradient(
     create_core: Callable[[str], Callable],
-    function: ParametrizedFunction[DataSample, np.ndarray],
+    function: ParametrizedFunction[DataSample, FloatArray],
     backend: str,
 ) -> Callable[..., dict[str, ParameterValue]]:
     """Create a JIT-compiled gradient of an estimator core, w.r.t. its parameters.
@@ -212,7 +228,7 @@ def _create_gradient(
 
         def raise_gradient_not_implemented(
             parameters: Mapping[str, ParameterValue],
-            *data_args: DataSample | np.ndarray | float | None,
+            *data_args: DataSample | Array | float | None,
         ) -> dict[str, ParameterValue]:
             msg = f"Gradient not implemented for back-end {backend}."
             raise NotImplementedError(msg)
@@ -228,7 +244,7 @@ def _create_gradient(
         def estimator(
             parameters: Mapping[str, ParameterValue],
             default_parameters: Mapping[str, ParameterValue],
-            *data_args: DataSample | np.ndarray | float | None,
+            *data_args: DataSample | Array | float | None,
         ) -> float:
             all_parameters = {**default_parameters, **parameters}
             return core(lambda data: function(data, all_parameters), *data_args)
@@ -239,7 +255,7 @@ def _create_gradient(
 
     def gradient(
         parameters: Mapping[str, ParameterValue],
-        *data_args: DataSample | np.ndarray | float | None,
+        *data_args: DataSample | Array | float | None,
     ) -> dict[str, ParameterValue]:
         return _conjugate_complex_gradient(
             compiled_gradient(parameters, function.parameters, *data_args)
@@ -252,10 +268,10 @@ def _create_chi_squared_core(backend: str) -> Callable:
     chi_squared = _create_chi_squared(backend)
 
     def core(
-        evaluate: Callable[[DataSample], np.ndarray],
+        evaluate: Callable[[DataSample], FloatArray],
         domain: DataSample,
-        observed_values: np.ndarray,
-        weights: np.ndarray,
+        observed_values: Array,
+        weights: Array,
     ) -> float:
         return chi_squared(evaluate(domain), observed_values, weights)
 
@@ -266,10 +282,10 @@ def _create_unbinned_nll_core(backend: str) -> Callable:
     unbinned_nll = _create_unbinned_nll(backend)
 
     def core(
-        evaluate: Callable[[DataSample], np.ndarray],
+        evaluate: Callable[[DataSample], FloatArray],
         data: DataSample,
         phsp: DataSample,
-        phsp_weights: np.ndarray | None,
+        phsp_weights: Array | None,
         phsp_volume: float,
     ) -> float:
         return unbinned_nll(evaluate(data), evaluate(phsp), phsp_weights, phsp_volume)
@@ -306,10 +322,10 @@ class ChiSquared(Estimator):
 
     def __init__(
         self,
-        function: ParametrizedFunction[DataSample, np.ndarray],
+        function: ParametrizedFunction[DataSample, FloatArray],
         domain: DataSample,
-        observed_values: np.ndarray,
-        weights: np.ndarray | None = None,
+        observed_values: Array,
+        weights: Array | None = None,
         backend: str | None = None,
     ) -> None:
         backend = _determine_backend(function, backend)
@@ -326,7 +342,15 @@ class ChiSquared(Estimator):
         self.__chi_squared = _create_chi_squared(backend)
         self.__gradient = _create_gradient(_create_chi_squared_core, function, backend)
 
-    def __call__(self, parameters: Mapping[str, ParameterValue]) -> float:
+    @overload
+    def __call__(self, parameters: Mapping[str, ParameterValue]) -> float: ...
+    @overload
+    def __call__(self, parameters: Mapping[str, Array]) -> FloatArray: ...
+    @overload
+    def __call__(
+        self, parameters: Mapping[str, ParameterType]
+    ) -> float | FloatArray: ...
+    def __call__(self, parameters: Mapping[str, ParameterType]) -> float | FloatArray:
         parameters = _coerce_parameter_types(parameters)
         computed_values = self.__function(self.__domain, parameters)
         return self.__chi_squared(
@@ -380,6 +404,21 @@ class UnbinnedNLL(Estimator):
     On the JAX backend, the analytic :meth:`gradient` of the full estimator is
     JIT-compiled once and cached over all further evaluations.
 
+    Arrays of parameter values are evaluated in a single call, for instance to propagate
+    uncertainties over bootstrapped parameter values. Each array has the shape ``(p,)``
+    and the result contains one estimator value per parameter point:
+
+    >>> import numpy as np
+    >>> import sympy as sp
+    >>> x, a = sp.symbols("x a")
+    >>> function = create_parametrized_function(1 + a * x, {a: 1.0}, backend="numpy")
+    >>> data = {"x": np.array([0.2, 0.5, 0.9])}
+    >>> phsp = {"x": np.linspace(0, 1, num=11)}
+    >>> estimator = UnbinnedNLL(function, data, phsp)
+    >>> bootstrapped_values = np.random.default_rng(seed=0).normal(1.0, 0.1, size=100)
+    >>> estimator({"a": bootstrapped_values}).shape
+    (100,)
+
     .. seealso::
 
         :doc:`/usage/unbinned-fit`
@@ -387,7 +426,7 @@ class UnbinnedNLL(Estimator):
 
     def __init__(
         self,
-        function: ParametrizedFunction[DataSample, np.ndarray],
+        function: ParametrizedFunction[DataSample, FloatArray],
         data: DataSample,
         phsp: DataSample,
         phsp_volume: float = 1.0,
@@ -403,7 +442,15 @@ class UnbinnedNLL(Estimator):
         self.__unbinned_nll = _create_unbinned_nll(backend)
         self.__gradient = _create_gradient(_create_unbinned_nll_core, function, backend)
 
-    def __call__(self, parameters: Mapping[str, ParameterValue]) -> float:
+    @overload
+    def __call__(self, parameters: Mapping[str, ParameterValue]) -> float: ...
+    @overload
+    def __call__(self, parameters: Mapping[str, Array]) -> FloatArray: ...
+    @overload
+    def __call__(
+        self, parameters: Mapping[str, ParameterType]
+    ) -> float | FloatArray: ...
+    def __call__(self, parameters: Mapping[str, ParameterType]) -> float | FloatArray:
         parameters = _coerce_parameter_types(parameters)
         return self.__unbinned_nll(
             self.__function(self.__data, parameters),
