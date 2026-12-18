@@ -104,7 +104,7 @@ class ScipyMinimizer(Optimizer):
             update_parameters(pars)
             parameters = parameter_handler.unflatten(flattened_parameters)
             grad = estimator.gradient(parameters)
-            return list(parameter_handler.flatten(grad).values())
+            return parameter_handler.flatten_gradient(grad)
 
         def wrapped_callback(pars: Iterable[float]) -> None:
             nonlocal iterations

@@ -102,7 +102,7 @@ class Minuit2(Optimizer):
             update_parameters(pars)
             parameters = parameter_handler.unflatten(flattened_parameters)
             grad = estimator.gradient(parameters)
-            return parameter_handler.flatten(grad).values()
+            return parameter_handler.flatten_gradient(grad)
 
         minuit = iminuit.Minuit(
             wrapped_function,  # ty:ignore[invalid-argument-type]
