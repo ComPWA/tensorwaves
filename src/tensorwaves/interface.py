@@ -149,6 +149,17 @@ class Estimator(Function[Mapping[str, ParameterType], float | FloatArray]):
     ) -> dict[str, ParameterValue]:
         """Calculate gradient for given parameter mapping."""
 
+    def hessian(self, parameters: Mapping[str, ParameterValue]) -> FloatArray:
+        """Calculate the matrix of second derivatives for given parameter mapping.
+
+        Rows and columns follow the order of ``parameters``. A complex parameter takes
+        up two consecutive rows and columns, for its real and its imaginary part.
+
+        Implementing this method is optional.
+        """
+        msg = f"{type(self).__name__} does not implement a Hessian"
+        raise NotImplementedError(msg)
+
 
 _PARAMETER_DICT_VALIDATOR = attrs.validators.deep_mapping(
     key_validator=instance_of(str),
