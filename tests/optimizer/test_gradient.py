@@ -154,27 +154,43 @@ def describe_gradient_creator():
             assert gradient_values == function.true_gradient(params)
 
 
-@pytest.mark.parametrize("optimizer_type", [Minuit2, ScipyMinimizer])
 def describe_optimize_with_analytic_gradient():
-    def it_is_independent_of_the_parameter_order(
-        optimizer_type: type[Minuit2 | ScipyMinimizer],
-    ):
+    @pytest.fixture
+    def estimator() -> ChiSquared:
         x, a, b = sp.symbols("x a b")
         function = create_parametrized_function(
             a * x**2 + b, parameters={a: 1.0, b: 1.0}, backend="jax"
         )
         domain = {"x": np.linspace(0, 1, num=50)}
-        estimator = ChiSquared(
+        return ChiSquared(
             function, domain, observed_values=3 * domain["x"] ** 2 + 0.5, backend="jax"
         )
-        optimizer = optimizer_type(use_analytic_gradient=True)
-        for initial_parameters in [{"a": 1.0, "b": 1.0}, {"b": 1.0, "a": 1.0}]:
-            fit_result = optimizer.optimize(estimator, initial_parameters)
-            assert fit_result.minimum_valid
-            assert fit_result.parameter_values == pytest.approx(
-                {"a": 3.0, "b": 0.5}, abs=1e-2
-            )
 
+    def it_passes_the_gradient_in_parameter_order_to_minuit(estimator: ChiSquared):
+        # A fit result cannot show this, because Minuit2 also converges if the
+        # gradient components are swapped.
+        initial_parameters = {"b": 1.0, "a": 1.0}  # not in alphabetical order
+        gradients: list[np.ndarray] = []
+        optimizer = Minuit2(
+            use_analytic_gradient=True,
+            minuit_modifier=lambda minuit: gradients.append(
+                minuit.grad(np.array(minuit.values))
+            ),
+        )
+        optimizer.optimize(estimator, initial_parameters)
+        expected = estimator.gradient(initial_parameters)
+        assert not np.isclose(expected["a"], expected["b"])
+        np.testing.assert_allclose(gradients, [[expected["b"], expected["a"]]])
+
+    def it_converges_with_scipy_if_parameters_are_not_sorted(estimator: ChiSquared):
+        optimizer = ScipyMinimizer(use_analytic_gradient=True)
+        fit_result = optimizer.optimize(estimator, {"b": 1.0, "a": 1.0})
+        assert fit_result.minimum_valid
+        assert fit_result.parameter_values == pytest.approx(
+            {"a": 3.0, "b": 0.5}, abs=1e-2
+        )
+
+    @pytest.mark.parametrize("optimizer_type", [Minuit2, ScipyMinimizer])
     def it_optimizes_complex_parameters(
         optimizer_type: type[Minuit2 | ScipyMinimizer],
     ):
