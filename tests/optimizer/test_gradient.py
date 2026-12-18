@@ -153,6 +153,18 @@ def describe_gradient_creator():
             gradient_values = gradient(params)
             assert gradient_values == function.true_gradient(params)
 
+    def it_infers_the_backend_from_the_function():
+        class JaxFunction1D(Function1D):
+            backend = "jax"
+
+        parameters: dict[str, ParameterValue] = {"x": 0.5}
+        function = JaxFunction1D(a=3, b=-2, c=-7)
+        gradient = gradient_creator(function)
+        assert gradient(parameters) == function.true_gradient(parameters)
+        gradient = gradient_creator(Function1D(a=3, b=-2, c=-7))
+        with pytest.raises(NotImplementedError, match="back-end numpy"):
+            gradient(parameters)
+
 
 def describe_optimize_with_analytic_gradient():
     @pytest.fixture
