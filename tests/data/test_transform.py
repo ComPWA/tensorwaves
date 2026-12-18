@@ -10,6 +10,7 @@ from tensorwaves.data.transform import (
     IdentityTransformer,
     SympyDataTransformer,
 )
+from tensorwaves.function import PositionalArgumentFunction
 
 
 def _create_transformer(expressions: dict[sp.Basic, sp.Expr]) -> SympyDataTransformer:
@@ -75,3 +76,16 @@ def describe_SympyDataTransformer():
         output = converter(input_data)
         assert pytest.approx(output["x"]) == [1, sqrt(2) / 2, 0, -1]
         assert pytest.approx(output["y"]) == [0, sqrt(2) / 2, 1, 0]
+
+    @pytest.mark.parametrize("backend", ["jax", "numba", "numpy", "tensorflow"])
+    def it_names_matrix_symbols_by_their_element(backend):
+        M = sp.MatrixSymbol("M", 2, 2)  # ruff:ignore[non-lowercase-variable-in-function]
+        trace = sp.Symbol("trace")
+        transformer = SympyDataTransformer.from_sympy(
+            {trace: M[0, 0] + M[1, 1]}, backend
+        )
+        function = transformer.functions["trace"]
+        assert isinstance(function, PositionalArgumentFunction)
+        assert function.argument_order == ("M[0, 0]", "M[1, 1]")
+        output = transformer({"M[0, 0]": np.ones(3), "M[1, 1]": np.arange(3)})
+        assert pytest.approx(output["trace"]) == [1, 2, 3]

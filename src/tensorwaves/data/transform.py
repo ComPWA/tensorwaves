@@ -7,7 +7,11 @@ from typing import TYPE_CHECKING
 from attrs import field, frozen
 
 from tensorwaves.function import PositionalArgumentFunction
-from tensorwaves.function.sympy import _get_free_symbols, _lambdify_normal_or_fast
+from tensorwaves.function.sympy import (
+    _get_free_symbols,
+    _lambdify_normal_or_fast,
+    _substitute_matrix_elements,
+)
 from tensorwaves.interface import DataSample, DataTransformer, Function
 
 from ._attrs import to_tuple
@@ -84,7 +88,8 @@ class SympyDataTransformer(DataTransformer):
         max_complexity: int | None = None,
     ) -> SympyDataTransformer:
         expanded_expressions: dict[str, sp.Expr] = {
-            str(k): expr.doit() for k, expr in expressions.items()
+            str(k): _substitute_matrix_elements(expr.doit())
+            for k, expr in expressions.items()
         }
         free_symbols: set[sp.Basic] = set()
         for expr in expanded_expressions.values():

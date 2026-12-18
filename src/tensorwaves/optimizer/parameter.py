@@ -21,6 +21,7 @@ class ParameterFlattener:
     def __init__(self, parameters: Mapping[str, ParameterValue]) -> None:
         self.__real_imag_to_complex_name: dict[str, str] = {}
         self.__complex_to_real_imag_name: dict[str, tuple[str, str]] = {}
+        self.__parameter_names = tuple(parameters)
         for name, val in parameters.items():
             if isinstance(val, complex):
                 real_name = f"real_{name}"
@@ -84,3 +85,23 @@ class ParameterFlattener:
             else:
                 flattened_parameters[par_name] = value
         return flattened_parameters
+
+    def flatten_gradient(self, gradient: Mapping[str, ParameterValue]) -> list[float]:
+        """Flatten a gradient to the order in which :meth:`flatten` lists parameters.
+
+        The order of the input mapping is irrelevant. This matters for JAX, which sorts
+        `dict` keys alphabetically. Components of complex parameters are split into
+        their real and imaginary parts, also if they are array scalars.
+
+        >>> flattener = ParameterFlattener({"z": 1 + 1j, "a": 1.0})
+        >>> flattener.flatten_gradient({"a": 3.0, "z": 1 - 2j})
+        [1.0, -2.0, 3.0]
+        """
+        flattened_gradient: list[float] = []
+        for name in self.__parameter_names:
+            value = gradient[name]
+            if name in self.__complex_to_real_imag_name:
+                flattened_gradient += [float(value.real), float(value.imag)]
+            else:
+                flattened_gradient.append(float(value))  # ty:ignore[invalid-argument-type]
+        return flattened_gradient
