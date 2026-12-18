@@ -404,6 +404,8 @@ def _collect_constant_sub_expressions(
         if isinstance(expression, sp.Atom):
             return
         if _get_free_symbols(expression) & free_symbol_set:
+            if isinstance(expression, sp.Indexed):
+                return  # its IndexedBase is not a sub-expression
             for expr in expression.args:
                 yield from iterate_constant_sub_expressions(expr)
             return
