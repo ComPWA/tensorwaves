@@ -166,6 +166,41 @@ def describe_create_cached_function():
         cached_intensities = cached_function(cached_domain)
         np.testing.assert_allclose(intensities, cached_intensities)
 
+    def it_accepts_matrix_elements_as_variables(backend: str):
+        a = sp.Symbol("a")
+        M = sp.MatrixSymbol("M", 2, 2)  # ruff:ignore[non-lowercase-variable-in-function]
+        expression = a * M[0, 0] + sp.exp(M[1, 1])
+        parameters: dict[sp.Basic, ParameterValue] = {a: 1.5}
+        cached_function, cache_transformer = create_cached_function(
+            expression, parameters, backend, free_parameters={a}
+        )
+        function = create_parametrized_function(expression, parameters, backend)
+        domain = {"M[0, 0]": np.linspace(-1, +1, num=5), "M[1, 1]": np.ones(5)}
+        np.testing.assert_allclose(
+            cached_function(cache_transformer(domain)), function(domain)
+        )
+
+    def it_accepts_matrix_elements_as_parameters(backend: str):
+        x = sp.Symbol("x")
+        M = sp.MatrixSymbol("M", 2, 2)  # ruff:ignore[non-lowercase-variable-in-function]
+        expression = M[0, 0] * sp.exp(x) + M[1, 1] * sp.cos(x) ** 2
+        parameters: dict[sp.Basic, ParameterValue] = {M[0, 0]: 1.5, M[1, 1]: -0.7}
+        cached_function, cache_transformer = create_cached_function(
+            expression, parameters, backend, free_parameters={M[0, 0]}
+        )
+        assert set(cached_function.parameters) == {"M[0, 0]"}
+        function = create_parametrized_function(expression, parameters, backend)
+        domain = {"x": np.linspace(-1, +1, num=5)}
+        np.testing.assert_allclose(
+            cached_function(cache_transformer(domain)), function(domain)
+        )
+        new_parameters = {"M[0, 0]": 2.5}
+        cached_function.update_parameters(new_parameters)
+        function.update_parameters(new_parameters)
+        np.testing.assert_allclose(
+            cached_function(cache_transformer(domain)), function(domain)
+        )
+
     def it_accepts_indexed_parameters(backend: str):
         x = sp.Symbol("x")
         p = sp.IndexedBase("p")
