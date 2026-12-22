@@ -76,6 +76,18 @@ Precision is a property of the backend, not of TensorWaves, so it applies from t
 
 TensorWaves also respects JAX's `JAX_ENABLE_X64` environment variable. An explicit call to {func}`tensorwaves.configure` takes precedence over it. Note that JAX itself only reads that variable when it is imported, whereas TensorWaves reads it when it first uses JAX. TensorFlow has no equivalent environment variable, so `tensorflow_precision` is the only way to select its precision.
 
+Importing a backend does not apply this precision by itself. If you use a backend directly before TensorWaves does, call {func}`tensorwaves.initialize` first. Otherwise, JAX for instance creates 32-bit arrays by default:
+
+```python
+import jax.numpy as jnp
+import tensorwaves
+
+tensorwaves.initialize("jax")
+jnp.array([1.0]).dtype  # float64
+```
+
+The first initialization, whether explicit or automatic, overrides a precision set through the backend itself, such as with `jax.config.update("jax_enable_x64", False)`. Use {func}`tensorwaves.configure` instead.
+
 :::::{container} full-width
 
 ::::{dropdown} **GPU support**

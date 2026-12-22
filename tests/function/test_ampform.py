@@ -24,7 +24,7 @@ def describe_ComplexSqrt():
             linspace = find_function("linspace", backend)
             values = linspace(-4, +4, 9)
         data = {"x": values}
-        output_array = function(data)  # ty:ignore[invalid-argument-type]
+        output_array = function(data)
         np.testing.assert_almost_equal(output_array, complex_sqrt(data["x"]))
 
 

@@ -12,7 +12,7 @@ import tensorflow as tf
 import tensorflow.experimental.numpy as tnp  # ty: ignore[import-not-found]
 
 from tensorwaves import configure
-from tensorwaves.estimator import UnbinnedNLL
+from tensorwaves.estimator import EstimatorBackend, UnbinnedNLL
 from tensorwaves.function import ParametrizedBackendFunction
 
 if TYPE_CHECKING:
@@ -253,7 +253,7 @@ def _benchmark_numpy_implementation(
 
 
 def _create_estimator(
-    backend: str,
+    backend: EstimatorBackend,
     data: dict,
     phsp: dict,
 ) -> UnbinnedNLL:
@@ -277,7 +277,7 @@ def _compute_estimator_reference(
 
 def _benchmark_estimator_numpy(
     benchmark: Callable[[Callable[[], float | Array]], float | Array],
-    backend: str,
+    backend: EstimatorBackend,
     data: DataSample,
     phsp: DataSample,
     parameters: dict[str, float],
@@ -411,7 +411,7 @@ def test_unbinned_nll_normalization_formula(
 @pytest.mark.parametrize("backend", ["numpy", "numba", "jax", "tensorflow"])
 def test_unbinned_nll_estimator(
     benchmark,
-    backend: str,
+    backend: EstimatorBackend,
     estimator_samples: tuple[DataSample, DataSample],
     request: pytest.FixtureRequest,
 ) -> None:

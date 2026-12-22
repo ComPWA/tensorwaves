@@ -1,3 +1,4 @@
+import operator
 from textwrap import dedent
 
 import numpy as np
@@ -5,7 +6,6 @@ import pytest
 import sympy as sp
 
 from tensorwaves.function import (
-    BackendFunction,
     ParametrizedBackendFunction,
     PositionalArgumentFunction,
     get_source_code,
@@ -43,7 +43,6 @@ def describe_ParametrizedBackendFunction():
         assert callable(function.function)
 
     def it_exposes_the_computational_backend(function: ParametrizedBackendFunction):
-        assert isinstance(function, BackendFunction)
         assert function.backend == "numpy"
         assert function.with_parameters({}).backend == "numpy"
 
@@ -63,6 +62,16 @@ def describe_ParametrizedBackendFunction():
     ):
         results = function(test_data)
         np.testing.assert_array_almost_equal(results, expected_results, decimal=4)
+
+    @pytest.mark.parametrize("backend", ["jax", "numba", "numpy", "tensorflow"])
+    def it_broadcasts_scalar_values_in_the_input(backend: str):
+        pytest.importorskip(backend)
+        a, x, y = sp.symbols("a x y")
+        function = create_parametrized_function(
+            a * x + y, parameters={a: 2.0}, backend=backend
+        )
+        output = function({"x": np.array([1.0, 2.0, 3.0]), "y": 1.0})
+        np.testing.assert_allclose(output, [3.0, 5.0, 7.0])
 
     def it_evaluates_pure_calls_with_additional_parameters():
         initial_parameter_values = {"a": 1.0, "b": 2.0}
@@ -128,6 +137,14 @@ def describe_PositionalArgumentFunction():
         }
         output = function(data)
         assert pytest.approx(output) == [2, 0, 0, 4 + 9]
+
+    def it_broadcasts_scalar_values_in_the_input():
+        function = PositionalArgumentFunction(
+            function=operator.mul,
+            argument_order=("a", "x"),
+        )
+        output = function({"a": 2.0, "x": np.array([1.0, 2.0, 3.0])})
+        np.testing.assert_array_equal(output, [2.0, 4.0, 6.0])
 
     def it_accepts_a_function_with_variadic_arguments():
         function = PositionalArgumentFunction(

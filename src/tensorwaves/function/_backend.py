@@ -6,7 +6,7 @@ from functools import partial
 from typing import TYPE_CHECKING
 from warnings import warn
 
-from tensorwaves.config import _initialize_jax, _initialize_tensorflow
+from tensorwaves.config import _initialize_tensorflow, initialize
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -40,12 +40,10 @@ def get_backend_modules(backend: str | tuple | dict) -> str | tuple | dict:
     """
     if isinstance(backend, str):
         if backend == "jax":
-            try:
-                _initialize_jax()
-                import jax.numpy as jnp
-                import jax.scipy as jsp
-            except ImportError:  # pragma: no cover
-                raise_missing_module_error("jax", extras_require="jax")
+            initialize("jax")
+            import jax.numpy as jnp
+            import jax.scipy as jsp
+
             return jnp, jsp.special
         if backend in {"numpy", "numba"}:
             import numpy as np

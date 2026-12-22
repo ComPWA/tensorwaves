@@ -21,7 +21,7 @@ if TYPE_CHECKING:  # pragma: no cover
     from IPython.lib.pretty import PrettyPrinter
 
 
-InputType = TypeVar("InputType")
+InputType = TypeVar("InputType", contravariant=True)  # ruff: ignore[type-name-incorrect-variance]
 """The argument type of a :meth:`.Function.__call__`."""
 OutputType = TypeVar("OutputType")
 """The return type of a :meth:`.Function.__call__`."""
@@ -39,7 +39,7 @@ class Function(ABC, Generic[InputType, OutputType]):
     """
 
     @abstractmethod
-    def __call__(self, data: InputType) -> OutputType: ...
+    def __call__(self, data: InputType, /) -> OutputType: ...
 
 
 ScalarT = TypeVar("ScalarT", bound=np.generic, default=Any)
@@ -63,7 +63,18 @@ An array of parameter values represents several parameter points that are evalua
 one call through `broadcasting
 <https://numpy.org/doc/stable/user/basics.broadcasting.html>`_ against the event axis of
 a `.DataSample`. This can be used to propagate fit uncertainties by evaluating over e.g.
-bootstrapped parameter samples in a single, backend-parallelized call.
+bootstrapped parameter samples.
+
+A single call avoids the overhead of a Python loop. This helps most on a GPU, or on a
+CPU with small data samples. Memory use scales with the number of parameter points times
+the number of events, so split sets of parameter points that do not fit in memory. On a
+CPU, smaller chunks can also be faster for large data samples.
+"""
+FunctionInput: TypeAlias = Mapping[str, ParameterType]
+"""Input for functions that are created from an expression.
+
+This is a wider, read-only variant of `DataSample`: any `DataSample` is a valid input,
+but values may also be scalars, which are broadcast against the arrays.
 """
 
 
@@ -87,6 +98,7 @@ class ParametrizedFunction(Function[InputType, OutputType]):
     def __call__(
         self,
         data: InputType,
+        /,
         parameters: Mapping[str, ParameterType] | None = None,
     ) -> OutputType:
         """Evaluate the function over ``data`` for these parameter values.
@@ -105,7 +117,7 @@ class ParametrizedFunction(Function[InputType, OutputType]):
 
     @abstractmethod
     def with_parameters(
-        self, parameters: Mapping[str, ParameterValue]
+        self, parameters: Mapping[str, ParameterValue], /
     ) -> ParametrizedFunction[InputType, OutputType]:
         """Create a new function with updated default parameter values."""
 
@@ -127,15 +139,17 @@ class Estimator(Function[Mapping[str, ParameterType], float | FloatArray]):
     """
 
     @overload
-    def __call__(self, parameters: Mapping[str, ParameterValue]) -> float: ...
+    def __call__(self, parameters: Mapping[str, ParameterValue], /) -> float: ...
     @overload
-    def __call__(self, parameters: Mapping[str, Array]) -> FloatArray: ...
+    def __call__(self, parameters: Mapping[str, Array], /) -> FloatArray: ...
     @overload
     def __call__(
-        self, parameters: Mapping[str, ParameterType]
+        self, parameters: Mapping[str, ParameterType], /
     ) -> float | FloatArray: ...
     @abstractmethod
-    def __call__(self, parameters: Mapping[str, ParameterType]) -> float | FloatArray:  # ty:ignore[lost-keyword-for-regular-parameter]
+    def __call__(
+        self, parameters: Mapping[str, ParameterType], /
+    ) -> float | FloatArray:
         """Compute estimator value for this combination of parameter values.
 
         Parameter values may be one-dimensional arrays of shape ``(p,)``, in which case
@@ -145,15 +159,19 @@ class Estimator(Function[Mapping[str, ParameterType], float | FloatArray]):
 
     @abstractmethod
     def gradient(
-        self, parameters: Mapping[str, ParameterValue]
+        self, parameters: Mapping[str, ParameterValue], /
     ) -> dict[str, ParameterValue]:
-        """Calculate gradient for given parameter mapping."""
+        """Calculate gradient for given parameter mapping.
 
-    def hessian(self, parameters: Mapping[str, ParameterValue]) -> FloatArray:
+        In contrast to :meth:`.Estimator.__call__`, parameter values have to be scalars.
+        """
+
+    def hessian(self, parameters: Mapping[str, ParameterValue], /) -> FloatArray:
         """Calculate the matrix of second derivatives for given parameter mapping.
 
         Rows and columns follow the order of ``parameters``. A complex parameter takes
-        up two consecutive rows and columns, for its real and its imaginary part.
+        up two consecutive rows and columns, for its real and its imaginary part. As for
+        :meth:`gradient`, parameter values have to be scalars.
 
         Implementing this method is optional.
         """

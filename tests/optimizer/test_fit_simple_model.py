@@ -23,6 +23,7 @@ if TYPE_CHECKING:
 
     import iminuit
 
+    from tensorwaves.estimator import EstimatorBackend
     from tensorwaves.interface import Array, DataSample, Function
 
 
@@ -116,7 +117,7 @@ def describe_optimize():
     @pytest.mark.parametrize("optimizer_type", [Minuit2, ScipyMinimizer])
     @pytest.mark.parametrize("backend", ["jax", "numpy", "numba", "tensorflow"])
     def it_recovers_the_parameters_that_generated_the_data(
-        backend: str,
+        backend: EstimatorBackend,
         domain_and_data_sample: tuple[DataSample, DataSample],
         expression_and_parameters: tuple[sp.Expr, dict[sp.Basic, float]],
         optimizer_type: type[Minuit2 | ScipyMinimizer],

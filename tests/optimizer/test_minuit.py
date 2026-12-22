@@ -141,14 +141,14 @@ def describe_Minuit2():
 
 
 class Rosenbrock(Estimator):
-    def __call__(self, parameters):
+    def __call__(self, parameters, /):
         x, y = parameters["x"], parameters["y"]
         return 100 * (y - x**2) ** 2 + (1 - x) ** 2
 
-    def gradient(self, parameters):
+    def gradient(self, parameters, /):
         x, y = parameters["x"], parameters["y"]
         return {"x": -400 * x * (y - x**2) - 2 * (1 - x), "y": 200 * (y - x**2)}
 
-    def hessian(self, parameters):
+    def hessian(self, parameters, /):
         x, y = parameters["x"], parameters["y"]
         return np.array([[1200 * x**2 - 400 * y + 2, -400 * x], [-400 * x, 200]])
