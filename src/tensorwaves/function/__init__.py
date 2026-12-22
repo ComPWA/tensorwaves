@@ -113,6 +113,12 @@ class ParametrizedBackendFunction(ParametrizedFunction[DataSample, np.ndarray]):
         self.__function = PositionalArgumentFunction(function, argument_order, backend)
         self.__parameters = dict(parameters)
         self._compilation_cache: dict[Hashable, Callable] = {}
+        """JIT-compiled estimator gradients for this function.
+
+        Filled by the `.estimator` module and shared with functions created through
+        :meth:`with_parameters`, so that new estimators do not trigger a recompilation.
+        Stored per instance, so that the compiled code is released with the functions.
+        """
 
     def __call__(
         self,
