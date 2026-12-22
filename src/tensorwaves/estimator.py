@@ -312,6 +312,7 @@ def _create_gradient(
 
 def _create_hessian(
     create_core: Callable[[EstimatorBackend], Callable],
+    /,
     function: ParametrizedFunction[DataSample, FloatArray],
     backend: EstimatorBackend,
     chunk_size: int | None = None,
@@ -543,7 +544,7 @@ class ChiSquared(Estimator):
         self.__chi_squared = _create_chi_squared(backend)
         self.__gradient = _create_gradient(_create_chi_squared_core, function, backend)
         self.__hessian = _create_hessian(
-            _create_chi_squared_core, function, backend, hessian_chunk_size
+            _create_chi_squared_core, function, backend, chunk_size=hessian_chunk_size
         )
 
     @overload
@@ -684,7 +685,7 @@ class UnbinnedNLL(Estimator):
         self.__unbinned_nll = _create_unbinned_nll(backend)
         self.__gradient = _create_gradient(_create_unbinned_nll_core, function, backend)
         self.__hessian = _create_hessian(
-            _create_unbinned_nll_core, function, backend, hessian_chunk_size
+            _create_unbinned_nll_core, function, backend, chunk_size=hessian_chunk_size
         )
 
     @overload

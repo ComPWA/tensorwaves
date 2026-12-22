@@ -240,7 +240,10 @@ def describe_ChiSquared():
         parameters = {"z": 0.5 - 2j, "a": 3.0}
         expected = ChiSquared(function, data, np.zeros(4)).hessian(parameters)
         estimator = ChiSquared(
-            function, data, np.zeros(4), hessian_chunk_size=chunk_size
+            function,
+            domain=data,
+            observed_values=np.zeros(4),
+            hessian_chunk_size=chunk_size,
         )
         np.testing.assert_allclose(estimator.hessian(parameters), expected)
 
@@ -248,7 +251,12 @@ def describe_ChiSquared():
         x, a = sp.symbols("x a")
         function = create_parametrized_function(a * x, {a: 1.0}, backend="jax")
         with pytest.raises(ValueError, match="at least 1"):
-            ChiSquared(function, {"x": np.ones(3)}, np.zeros(3), hessian_chunk_size=0)
+            ChiSquared(
+                function,
+                domain={"x": np.ones(3)},
+                observed_values=np.zeros(3),
+                hessian_chunk_size=0,
+            )
 
     def it_has_no_hessian_for_numpy():
         x, a = sp.symbols("x a")

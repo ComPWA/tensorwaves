@@ -131,7 +131,7 @@ class Minuit2(Optimizer):
                 grad=wrapped_gradient if self.__use_gradient else None,  # ty:ignore[invalid-argument-type]
                 name=tuple(flattened_parameters),
                 **_create_second_derivatives(
-                    estimator, initial_parameters, self.__second_derivative
+                    estimator, initial_parameters, mode=self.__second_derivative
                 ),
             )
         minuit.errors = tuple(
