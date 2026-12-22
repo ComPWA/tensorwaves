@@ -1,6 +1,11 @@
 """Defines estimators which estimate a model's ability to represent the data.
 
 All estimators have to implement the `.Estimator` interface.
+
+On the JAX backend, estimators keep the data as it was at construction and JIT-compile
+their analytic gradient. Estimators of the same type share the compiled gradient if
+their functions are the same or derived from each other through
+`~.ParametrizedFunction.with_parameters`.
 """
 
 from __future__ import annotations
@@ -357,8 +362,7 @@ class ChiSquared(Estimator):
         :math:`\sum_{i=1}^n`. By default, this is the backend of the ``function``, if it
         has a ``backend`` attribute, or NumPy otherwise.
 
-    On the JAX backend, the analytic :meth:`gradient` of the full estimator is
-    JIT-compiled once and cached over all further evaluations.
+    See :mod:`tensorwaves.estimator` for how data and gradients are handled with JAX.
 
     .. seealso::
 
@@ -440,8 +444,7 @@ class UnbinnedNLL(Estimator):
         be computed. By default, this is the backend of the ``function``, if it has a
         ``backend`` attribute, or NumPy otherwise.
 
-    On the JAX backend, the analytic :meth:`gradient` of the full estimator is
-    JIT-compiled once and cached over all further evaluations.
+    See :mod:`tensorwaves.estimator` for how data and gradients are handled with JAX.
 
     .. seealso::
 
