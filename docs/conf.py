@@ -53,30 +53,22 @@ BINDER_LINK = f"https://mybinder.org/v2/gh/ComPWA/{REPO_NAME}/{BRANCH}?urlpath=l
 add_module_names = False
 api_github_repo = f"{ORGANIZATION}/{REPO_NAME}"
 api_target_substitutions: dict[str, str | tuple[str, str]] = {
-    "Array": "tensorwaves.interface.Array",
-    "DataSample": "tensorwaves.interface.DataSample",
-    "FloatArray": "tensorwaves.interface.FloatArray",
-    "FunctionInput": "tensorwaves.interface.FunctionInput",
+    "Array": ("obj", "tensorwaves.interface.Array"),
+    "DataSample": ("obj", "tensorwaves.interface.DataSample"),
+    "FloatArray": ("obj", "tensorwaves.interface.FloatArray"),
+    "FunctionInput": ("obj", "tensorwaves.interface.FunctionInput"),
+    "InputType": ("obj", "tensorwaves.interface.InputType"),
     "np.floating": "numpy.floating",
     "np.ndarray": "numpy.ndarray",
-    "ParameterValue": "tensorwaves.interface.ParameterValue",
+    "OutputType": ("obj", "tensorwaves.interface.OutputType"),
+    "ParameterValue": ("obj", "tensorwaves.interface.ParameterValue"),
     "Path": "pathlib.Path",
     "ProgressColumn": "rich.progress.ProgressColumn",
-    "ScalarT": "tensorwaves.interface.ScalarT",
+    "ScalarT": ("obj", "tensorwaves.interface.ScalarT"),
     "sp.Basic": "sympy.core.basic.Basic",
     "sp.Expr": "sympy.core.expr.Expr",
     "sp.Symbol": "sympy.core.symbol.Symbol",
     "TypeAliasForwardRef": "typing.TypeAlias",
-}
-api_target_types: dict[str, str | tuple[str, str]] = {
-    "tensorwaves.interface.Array": "obj",
-    "tensorwaves.interface.DataSample": "obj",
-    "tensorwaves.interface.FloatArray": "obj",
-    "tensorwaves.interface.FunctionInput": "obj",
-    "tensorwaves.interface.InputType": "obj",
-    "tensorwaves.interface.OutputType": "obj",
-    "tensorwaves.interface.ParameterValue": "obj",
-    "tensorwaves.interface.ScalarT": "obj",
 }
 author = ""
 autodoc_default_options = {
@@ -90,10 +82,7 @@ autodoc_type_aliases = {
     "DataSample": "tensorwaves.interface.DataSample",
     "FloatArray": "tensorwaves.interface.FloatArray",
     "FunctionInput": "tensorwaves.interface.FunctionInput",
-    "InputType": "tensorwaves.interface.InputType",
-    "OutputType": "tensorwaves.interface.OutputType",
     "ParameterValue": "tensorwaves.interface.ParameterValue",
-    "ScalarT": "tensorwaves.interface.ScalarT",
 }
 autodoc_typehints_format = "short"
 autosectionlabel_prefix_document = True
