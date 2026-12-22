@@ -65,7 +65,9 @@ def describe_Minuit2():
         def it_optimizes_complex_parameters(second_derivative):
             x, z, a = sp.symbols("x z a")
             function = create_parametrized_function(
-                sp.Abs(z * x + 1) ** 2 + a, {z: 1 + 1j, a: 0.0}, backend="jax"
+                expression=sp.Abs(z * x + 1) ** 2 + a,
+                parameters={z: 1 + 1j, a: 0.0},
+                backend="jax",
             )
             domain = {"x": np.linspace(-1, 1, num=50)}
             observed_values = np.abs((2 + 0.5j) * domain["x"] + 1) ** 2 + 0.3
@@ -122,7 +124,7 @@ def describe_Minuit2():
     def it_does_not_accept_a_minimum_without_finite_errors():
         x, m, s, b = sp.symbols("x m s b")
         function = create_parametrized_function(
-            sp.exp(-(((x - m) / s) ** 2) / 2) + b,
+            expression=sp.exp(-(((x - m) / s) ** 2) / 2) + b,
             parameters={m: 0.1, s: 1.2, b: 0.3},
             backend="jax",
         )

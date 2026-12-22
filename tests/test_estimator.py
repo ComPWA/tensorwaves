@@ -207,7 +207,9 @@ def describe_ChiSquared():
     def it_computes_the_hessian_in_parameter_order():
         x, z, a = sp.symbols("x z a")
         function = create_parametrized_function(
-            sp.Abs(z) ** 2 * x + a * sp.re(z), {z: 1j, a: 1.0}, backend="jax"
+            expression=sp.Abs(z) ** 2 * x + a * sp.re(z),
+            parameters={z: 1j, a: 1.0},
+            backend="jax",
         )
         estimator = ChiSquared(function, {"x": np.ones(1)}, np.zeros(1))
 
@@ -230,7 +232,9 @@ def describe_ChiSquared():
     def it_computes_the_same_hessian_in_chunks(chunk_size):
         x, z, a = sp.symbols("x z a")
         function = create_parametrized_function(
-            sp.Abs(z) ** 2 * x + a * sp.re(z), {z: 1j, a: 1.0}, backend="jax"
+            expression=sp.Abs(z) ** 2 * x + a * sp.re(z),
+            parameters={z: 1j, a: 1.0},
+            backend="jax",
         )
         data = {"x": np.linspace(1, 2, num=4)}
         parameters = {"z": 0.5 - 2j, "a": 3.0}
