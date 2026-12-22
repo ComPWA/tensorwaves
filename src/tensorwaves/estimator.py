@@ -109,10 +109,12 @@ def _determine_backend(function: Callable, backend: str | None) -> EstimatorBack
 
 
 def _coerce_parameter_types(
-    parameters: Mapping[str, ParameterValue],
+    parameters: Mapping[str, ParameterValue], /
 ) -> dict[str, ParameterValue]:
-    # normalize to float/complex so that JIT compilers see stable input types
-    # (an int value would otherwise trigger a re-trace once it becomes a float)
+    """Normalize to `float` or `complex`, so that JIT compilers see stable input types.
+
+    An `int` value would otherwise trigger a re-trace once it becomes a `float`.
+    """
     return {name: _coerce_scalar(value) for name, value in parameters.items()}
 
 
@@ -144,9 +146,11 @@ def _import_jax():  # ruff: ignore[missing-return-annotation-for-private-functio
 def _conjugate_complex_gradient(
     gradient: Mapping[str, ParameterValue], /
 ) -> dict[str, ParameterValue]:
-    # jax.grad() returns the conjugated Wirtinger derivative ∂f/∂x - i∂f/∂y
-    # for complex-valued parameters, so conjugate to get a complex number
-    # whose real and imaginary parts are (∂f/∂x, ∂f/∂y)
+    """Conjugate the output of :func:`jax.grad`.
+
+    For complex-valued parameters, :func:`jax.grad` returns ∂f/∂x - i∂f/∂y. Its
+    conjugate is a complex number whose real and imaginary parts are (∂f/∂x, ∂f/∂y).
+    """
     return {name: value.conjugate() for name, value in gradient.items()}
 
 
@@ -187,12 +191,15 @@ def _jit_compile(function: Callable, backend: EstimatorBackend) -> Callable:
     return function
 
 
-# The reductions are compiled separately from the intensity function: fusing them into
-# one XLA computation makes an estimator call about three times slower, and a new
-# closure per estimator would also recompile the whole model for every estimator. The
-# intensity function is already JIT-compiled per function object when it is created.
 @cache
 def _create_chi_squared(backend: EstimatorBackend) -> Callable:
+    """Create a compiled function that reduces computed values to a chi-squared value.
+
+    The reduction is compiled separately from the intensity function: fusing them into
+    one XLA computation makes an estimator call about three times slower, and a new
+    closure per estimator would also recompile the whole model for every estimator. The
+    intensity function is already JIT-compiled per function object when it is created.
+    """
     sum_function = find_function("sum", backend)
 
     def chi_squared(
@@ -205,6 +212,11 @@ def _create_chi_squared(backend: EstimatorBackend) -> Callable:
 
 @cache
 def _create_unbinned_nll(backend: EstimatorBackend) -> Callable:
+    """Create a compiled function that reduces intensities to a negative log-likelihood.
+
+    Compiled separately from the intensity function for the same reasons as in
+    `_create_chi_squared`.
+    """
     mean_function = find_function("mean", backend)
     sum_function = find_function("sum", backend)
     log_function = find_function("log", backend)
@@ -227,8 +239,11 @@ def _create_unbinned_nll(backend: EstimatorBackend) -> Callable:
 def _convert_arrays_to_backend(
     data: DataSample, /, backend: EstimatorBackend
 ) -> DataSample:
-    # move data arrays to the device once, so that JIT-compiled estimator calls
-    # do not pay a host-to-device transfer on every evaluation
+    """Move data arrays to the device once.
+
+    JIT-compiled estimator calls then do not pay a host-to-device transfer on every
+    evaluation.
+    """
     if backend == "jax":
         jax = _import_jax()
         return {key: jax.numpy.asarray(array) for key, array in data.items()}
