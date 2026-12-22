@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import inspect
-from typing import TYPE_CHECKING, Protocol, runtime_checkable
+from typing import TYPE_CHECKING
 
 import attrs
 import numpy as np
@@ -18,39 +18,6 @@ from tensorwaves.interface import (
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
-
-
-@runtime_checkable
-class BackendFunction(Protocol):
-    """A function object that exposes its backend-native kernel.
-
-    Classes like `PositionalArgumentFunction` and `ParametrizedBackendFunction` wrap a
-    pure function that takes positional argument arrays. This protocol gives access to
-    that kernel and the backend it was compiled for, so that backend-native
-    transformations (such as ``jax.jit``, ``jax.grad``, or ``jax.vmap``) can be applied
-    to it and estimators can determine which computational backend to use.
-
-    >>> import sympy as sp
-    >>> from tensorwaves.function.sympy import create_function
-    >>> x, y = sp.symbols("x y")
-    >>> func = create_function(x**2 + y**2, backend="jax")
-    >>> func.backend
-    'jax'
-    >>> func.argument_order
-    ('x', 'y')
-    """
-
-    @property
-    def function(self) -> Callable[..., np.ndarray]:
-        """Backend-native function that takes positional arguments only."""
-
-    @property
-    def argument_order(self) -> tuple[str, ...]:
-        """Name of each positional argument, with data variables before parameters."""
-
-    @property
-    def backend(self) -> str | None:
-        """Name of the computational backend, if known."""
 
 
 def _all_str(

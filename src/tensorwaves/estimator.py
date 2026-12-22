@@ -111,7 +111,7 @@ def gradient_creator(
     """Create a function that computes the gradient with respect to the parameters.
 
     If no ``backend`` is given, it is the backend that the ``function`` exposes through
-    a ``backend`` attribute (see `.BackendFunction`), or NumPy if there is none.
+    a ``backend`` attribute, or NumPy if there is none.
     """
     backend = _determine_backend(function, backend)
     if backend == "jax":
@@ -157,7 +157,7 @@ class ChiSquared(Estimator):
         uncertainty in each measured value of :math:`y_i`.
     :param backend: Computational backend with which to compute the sum
         :math:`\sum_{i=1}^n`. By default, this is the backend of the ``function``, if it
-        exposes one (see `.BackendFunction`).
+        has a ``backend`` attribute, or NumPy otherwise.
 
     .. seealso::
 
@@ -226,8 +226,8 @@ class UnbinnedNLL(Estimator):
     :param phsp_volume: Optional phase space volume :math:`V`, used in the normalization
         factor. Default: :math:`V=1`.
     :param backend: The computational back-end with which the sums and averages should
-        be computed. By default, this is the backend of the ``function``, if it exposes
-        one (see `.BackendFunction`).
+        be computed. By default, this is the backend of the ``function``, if it has a
+        ``backend`` attribute, or NumPy otherwise.
 
     .. seealso::
 
