@@ -38,6 +38,23 @@ def configure(
         )
 
 
+def initialize(backend: Literal["jax", "tensorflow"]) -> None:
+    """Import a backend and apply the precision that TensorWaves uses for it.
+
+    TensorWaves does this automatically when it first uses a backend. Call this function
+    before using a backend directly, for instance to create arrays or to inspect its
+    precision, if TensorWaves may not have used it yet. Only the first call for each
+    backend has an effect. Use `configure` to select a different precision.
+    """
+    if backend == "jax":
+        _initialize_jax()
+    elif backend == "tensorflow":
+        _initialize_tensorflow()
+    else:
+        msg = f"backend must be 'jax' or 'tensorflow', not {backend!r}"
+        raise ValueError(msg)
+
+
 def _configure_imported_module(
     module_name: str,
     set_precision: Callable[[ModuleType, Precision], None],

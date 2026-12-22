@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from tensorwaves import configure
+from tensorwaves import configure, initialize
 from tensorwaves.config import _jax_config, _tensorflow_precision
 
 
@@ -174,3 +174,59 @@ print(hasattr(tf.constant([1, 2]), "astype"))
             configure(**arguments)
         assert _jax_config.precision == jax_precision
         assert _tensorflow_precision() == tensorflow_precision
+
+
+def describe_initialize():
+    @pytest.mark.parametrize(
+        argnames=("environment_value", "configuration_value", "expected"),
+        argvalues=[
+            (None, None, "float64"),
+            ("false", None, "float32"),
+            ("true", "float32", "float32"),
+        ],
+    )
+    def it_applies_the_jax_precision(
+        environment_value: str | None,
+        configuration_value: str | None,
+        expected: str,
+    ):
+        environment = os.environ.copy()
+        environment.pop("JAX_ENABLE_X64", None)
+        if environment_value is not None:
+            environment["JAX_ENABLE_X64"] = environment_value
+        code = f"""
+import jax.numpy as jnp
+from tensorwaves import configure, initialize
+configure(jax_precision={configuration_value!r})
+initialize("jax")
+print(jnp.asarray([1.0]).dtype.name)
+"""
+        assert _run(code, env=environment) == expected
+
+    def it_preserves_a_later_configuration():
+        code = """
+import jax
+from tensorwaves import configure, initialize
+initialize("jax")
+configure(jax_precision="float32")
+initialize("jax")
+print(jax.config.x64_enabled)
+"""
+        assert _run(code) == "False"
+
+    @pytest.mark.tensorflow
+    @pytest.mark.parametrize("precision", ["float32", "float64"])
+    def it_applies_the_tensorflow_precision(precision: str):
+        code = f"""
+import tensorflow as tf
+from tensorwaves import configure, initialize
+configure(tensorflow_precision={precision!r})
+initialize("tensorflow")
+print(tf.experimental.numpy.asarray([1.0]).dtype.name)
+"""
+        assert _run(code) == precision
+
+    def it_rejects_a_backend_without_configurable_precision():
+        backend: Any = "numpy"
+        with pytest.raises(ValueError, match="'jax' or 'tensorflow', not 'numpy'"):
+            initialize(backend)
