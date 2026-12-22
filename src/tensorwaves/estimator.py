@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Literal, get_args, overload
 import numpy as np
 
 from tensorwaves.config import initialize
+from tensorwaves.data._data_sample import get_number_of_events
 from tensorwaves.data.transform import SympyDataTransformer
 from tensorwaves.function._backend import find_function, jit_compile
 from tensorwaves.function.sympy import create_parametrized_function, prepare_caching
@@ -261,6 +262,27 @@ def _convert_arrays_to_backend(
     return data
 
 
+def _validate_event_axis(intensities: Array, n_events: int) -> None:
+    """Check that there is one intensity per event along the last axis.
+
+    A function that does not depend on the data returns fewer values, so that a
+    reduction over the last axis would count the wrong number of events.
+
+    >>> _validate_event_axis(np.ones((2, 5)), n_events=5)
+    >>> _validate_event_axis(np.ones((2, 1)), n_events=5)
+    Traceback (most recent call last):
+        ...
+    ValueError: Expected 5 intensities along the last axis, but got shape (2, 1). Does the function depend on the data?
+    """
+    shape = tuple(np.shape(intensities))
+    if shape[-1:] != (n_events,):
+        msg = (
+            f"Expected {n_events} intensities along the last axis, but got shape"
+            f" {shape}. Does the function depend on the data?"
+        )
+        raise ValueError(msg)
+
+
 def _select_arguments(function: Callable, data: DataSample) -> DataSample:
     """Drop the columns that the function does not use, if its arguments are known."""
     argument_order = getattr(function, "argument_order", None)
@@ -496,6 +518,7 @@ class UnbinnedNLL(Estimator):
         backend: EstimatorBackend | None = None,
     ) -> None:
         backend = _determine_backend(function, backend)
+        self.__n_events = get_number_of_events(data)
         self.__data = _convert_arrays_to_backend(
             _select_arguments(function, dict(data)), backend
         )
@@ -524,8 +547,10 @@ class UnbinnedNLL(Estimator):
         self, parameters: Mapping[str, ParameterType], /
     ) -> float | FloatArray:
         parameters = _coerce_parameter_types(parameters)
+        intensities = self.__function(self.__data, parameters)
+        _validate_event_axis(intensities, self.__n_events)
         return self.__unbinned_nll(
-            self.__function(self.__data, parameters),
+            intensities,
             self.__function(self.__phsp, parameters),
             self.__phsp_weights,
             self.__phsp_volume,

@@ -600,6 +600,17 @@ def describe_UnbinnedNLL():
         assert batched_output.shape == mu_values.shape
         np.testing.assert_allclose(batched_output, scalar_outputs, rtol=1e-8)
 
+    @pytest.mark.parametrize("backend", ["jax", "numba", "numpy", "tensorflow"])
+    @pytest.mark.parametrize(
+        "value", [2.0, np.array([1.0, 2.0])], ids=["scalar", "array"]
+    )
+    def it_rejects_a_function_that_does_not_depend_on_the_data(backend: str, value):
+        a, b = sp.symbols("a b")
+        function = create_parametrized_function(a + b, {a: 1.0, b: 0.5}, backend)
+        estimator = UnbinnedNLL(function, {"x": np.ones(7)}, {"x": np.ones(50)})
+        with pytest.raises(ValueError, match="Expected 7 intensities"):
+            estimator({"a": value})
+
     def it_matches_jax_vmap_for_batched_evaluation():
         jax = pytest.importorskip("jax")
         x, mu, sigma = sp.symbols("x mu sigma")

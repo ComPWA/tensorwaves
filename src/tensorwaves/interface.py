@@ -63,7 +63,11 @@ An array of parameter values represents several parameter points that are evalua
 one call through `broadcasting
 <https://numpy.org/doc/stable/user/basics.broadcasting.html>`_ against the event axis of
 a `.DataSample`. This can be used to propagate fit uncertainties by evaluating over e.g.
-bootstrapped parameter samples in a single, backend-parallelized call.
+bootstrapped parameter samples.
+
+A single call avoids the overhead of a Python loop, which mainly helps for small data
+samples. Memory use scales with the number of parameter points times the number of
+events, so split large sets of parameter points into chunks.
 """
 
 
