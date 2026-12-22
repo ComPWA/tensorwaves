@@ -37,10 +37,10 @@ class Minuit2(Optimizer):
         :meth:`optimize` method.
     :param use_analytic_gradient: Use the :meth:`.Estimator.gradient` when calling
         :meth:`optimize`.
-    :param second_derivative: Supply the Hessian diagonal ("g2") or full Hessian
-        ("hessian") from :meth:`.Estimator.hessian` when calling :meth:`optimize`. Also
-        enables the analytic gradient. Requires an iminuit version with support for
-        second derivatives.
+    :param second_derivative: Supply the full Hessian ("hessian") or only its diagonal
+        ("g2") from :meth:`.Estimator.hessian` when calling :meth:`optimize`. Also
+        enables the analytic gradient. See :ref:`usage/basics:Analytic derivatives` for
+        an example.
     :param minuit_modifier: Modify the internal `iminuit.Minuit` optimizer that is
         constructed during the :meth:`optimize` call. See :ref:`usage/basics:Minuit2`
         for an example.
@@ -143,6 +143,7 @@ class Minuit2(Optimizer):
 
         if self.__minuit_modifier is not None:
             self.__minuit_modifier(minuit)
+        _validate_fixed_parameters(minuit, mode=self.__second_derivative)
 
         start_time = time.time()
         minuit.migrad(**self.__migrad_args)
@@ -205,6 +206,24 @@ def _create_second_derivatives(
     if mode == "hessian":
         second_derivatives["hessian"] = hessian
     return second_derivatives
+
+
+def _validate_fixed_parameters(
+    minuit: iminuit.Minuit, mode: Literal["g2", "hessian"] | None
+) -> None:
+    """Prevent fits for which iminuit reports a valid minimum with wrong errors.
+
+    With fixed parameters, iminuit 2.33 does not correctly map the full Hessian to the
+    free parameters.
+    """
+    fixed_names = [parameter.name for parameter in minuit.params if parameter.is_fixed]
+    if mode == "hessian" and fixed_names:
+        msg = (
+            "second_derivative='hessian' results in wrong parameter errors if there are"
+            f" fixed parameters ({', '.join(fixed_names)}). Leave them out of the"
+            " initial parameters to keep their default values, or use 'g2'."
+        )
+        raise ValueError(msg)
 
 
 def _is_valid(minuit: iminuit.Minuit) -> bool:

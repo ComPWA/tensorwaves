@@ -96,19 +96,6 @@ def describe_Minuit2():
             assert result.minimum_valid
             assert result.parameter_values == pytest.approx({"x": 1, "y": 1}, abs=0.01)
 
-        def it_respects_fixed_parameters(second_derivative):
-            def fix_x(minuit: iminuit.Minuit) -> None:
-                minuit.fixed["x"] = True
-
-            optimizer = Minuit2(
-                second_derivative=second_derivative, minuit_modifier=fix_x
-            )
-            result = optimizer.optimize(Rosenbrock(), {"x": 0.5, "y": 2.0})
-            assert result.minimum_valid
-            assert result.parameter_values == pytest.approx(
-                {"x": 0.5, "y": 0.25}, abs=0.01
-            )
-
         def it_requires_a_hessian(second_derivative):
             class NoHessian(Rosenbrock):
                 hessian = Estimator.hessian
@@ -116,6 +103,46 @@ def describe_Minuit2():
             optimizer = Minuit2(second_derivative=second_derivative)
             with pytest.raises(NotImplementedError, match="NoHessian"):
                 optimizer.optimize(NoHessian(), {"x": 0.5, "y": 2.0})
+
+    def describe_fixed_parameters():
+        def it_computes_the_same_errors_with_the_diagonal():
+            estimator, initial_parameters = _create_gaussian_fit()
+            expected = Minuit2(
+                use_analytic_gradient=True, minuit_modifier=_fix_mean
+            ).optimize(estimator, initial_parameters)
+            result = Minuit2(
+                second_derivative="g2", minuit_modifier=_fix_mean
+            ).optimize(estimator, initial_parameters)
+            assert result.minimum_valid
+            assert result.parameter_values["m"] == initial_parameters["m"]
+            assert result.parameter_values == pytest.approx(
+                expected.parameter_values, rel=1e-2
+            )
+            assert result.parameter_errors == pytest.approx(
+                expected.parameter_errors, rel=1e-2
+            )
+
+        def it_rejects_the_full_hessian():
+            estimator, initial_parameters = _create_gaussian_fit()
+            optimizer = Minuit2(second_derivative="hessian", minuit_modifier=_fix_mean)
+            with pytest.raises(ValueError, match=r"fixed parameters \(m\).*'g2'"):
+                optimizer.optimize(estimator, initial_parameters)
+
+        def it_computes_the_same_errors_if_the_parameter_is_left_out():
+            estimator, initial_parameters = _create_gaussian_fit()
+            expected = Minuit2(
+                use_analytic_gradient=True, minuit_modifier=_fix_mean
+            ).optimize(estimator, initial_parameters)
+            del initial_parameters["m"]
+            optimizer = Minuit2(second_derivative="hessian")
+            result = optimizer.optimize(estimator, initial_parameters)
+            assert result.minimum_valid
+            assert result.parameter_errors is not None
+            assert expected.parameter_errors is not None
+            for name in initial_parameters:
+                assert result.parameter_errors[name] == pytest.approx(
+                    expected.parameter_errors[name], rel=1e-2
+                )
 
     def it_rejects_an_unknown_second_derivative():
         with pytest.raises(ValueError, match="second_derivative must be"):
@@ -140,6 +167,30 @@ def describe_Minuit2():
         assert result.parameter_errors is not None
         assert np.isnan(result.parameter_errors["b"])
         assert not result.minimum_valid
+
+
+def _create_gaussian_fit() -> tuple[UnbinnedNLL, dict[str, float]]:
+    x, m, s, b = sp.symbols("x m s b")
+    initial_parameters = {"m": 0.3, "s": 1.3, "b": 0.1}
+    function = create_parametrized_function(
+        expression=sp.exp(-(((x - m) / s) ** 2) / 2) + b,
+        parameters={m: 0.3, s: 1.3, b: 0.1},
+        backend="jax",
+    )
+    rng = np.random.default_rng(seed=0)
+    signal = rng.normal(size=5_000)
+    background = rng.uniform(-5, 5, size=2_000)
+    estimator = UnbinnedNLL(
+        function,
+        data={"x": np.concatenate([signal, background])},
+        phsp={"x": np.linspace(-5, 5, num=10_000)},
+        phsp_volume=10,
+    )
+    return estimator, initial_parameters
+
+
+def _fix_mean(minuit: iminuit.Minuit) -> None:
+    minuit.fixed["m"] = True
 
 
 class Rosenbrock(Estimator):
