@@ -17,7 +17,7 @@ from tensorwaves.interface import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Mapping
+    from collections.abc import Callable, Hashable, Iterable, Mapping
 
 
 def _all_str(
@@ -112,6 +112,14 @@ class ParametrizedBackendFunction(ParametrizedFunction[DataSample, np.ndarray]):
     ) -> None:
         self.__function = PositionalArgumentFunction(function, argument_order, backend)
         self.__parameters = dict(parameters)
+        self._compilation_cache: dict[Hashable, Callable] = {}
+        """JIT-compiled estimator gradients for this function.
+
+        Filled by the `.estimator` module and shared with functions created through
+        :meth:`with_parameters`, so that new estimators do not trigger a recompilation.
+        Stored per instance, so that the garbage collector can release the compiled code
+        once these functions are no longer in use.
+        """
 
     def __call__(
         self,
@@ -141,12 +149,14 @@ class ParametrizedBackendFunction(ParametrizedFunction[DataSample, np.ndarray]):
     def with_parameters(
         self, parameters: Mapping[str, ParameterValue], /
     ) -> ParametrizedBackendFunction:
-        return ParametrizedBackendFunction(
+        new_function = ParametrizedBackendFunction(
             function=self.function,
             argument_order=self.argument_order,
             parameters=self.__merge_parameters(parameters),
             backend=self.backend,
         )
+        new_function._compilation_cache = self._compilation_cache
+        return new_function
 
     def __merge_parameters(
         self, parameters: Mapping[str, ParameterValue] | None

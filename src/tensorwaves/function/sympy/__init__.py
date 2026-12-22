@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 from tqdm.auto import tqdm
 
-from tensorwaves.config import _initialize_jax, _initialize_tensorflow
+from tensorwaves.config import _initialize_tensorflow, initialize
 from tensorwaves.function import ParametrizedBackendFunction, PositionalArgumentFunction
 from tensorwaves.function._backend import (
     get_backend_modules,
@@ -249,7 +249,7 @@ def lambdify(  # ruff:ignore[complex-structure, too-many-return-statements]
     """
 
     def jax_lambdify() -> Callable:
-        _initialize_jax()
+        initialize("jax")
         from ._printer import JaxPrinter
 
         return _sympy_lambdify(

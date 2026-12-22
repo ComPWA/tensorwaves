@@ -1,15 +1,23 @@
 """Defines estimators which estimate a model's ability to represent the data.
 
 All estimators have to implement the `.Estimator` interface.
+
+On the JAX backend, estimators keep the data as it was at construction and JIT-compile
+their analytic gradient. Estimators of the same type share the compiled gradient if
+their functions are the same or derived from each other through
+`~.ParametrizedFunction.with_parameters`.
 """
 
 from __future__ import annotations
 
+from functools import cache
 from typing import TYPE_CHECKING, Literal, get_args
 
-from tensorwaves.config import _initialize_jax
+import numpy as np
+
+from tensorwaves.config import initialize
 from tensorwaves.data.transform import SympyDataTransformer
-from tensorwaves.function._backend import find_function, raise_missing_module_error
+from tensorwaves.function._backend import find_function, jit_compile
 from tensorwaves.function.sympy import create_parametrized_function, prepare_caching
 from tensorwaves.interface import (
     DataSample,
@@ -22,7 +30,6 @@ from tensorwaves.interface import (
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
 
-    import numpy as np
     import sympy as sp
 
 EstimatorBackend = Literal["jax", "numba", "numpy", "tensorflow"]
@@ -104,6 +111,48 @@ def _determine_backend(function: Callable, backend: str | None) -> EstimatorBack
     return backend  # ty:ignore[invalid-explicit-return]
 
 
+def _coerce_parameter_types(
+    parameters: Mapping[str, ParameterValue], /
+) -> dict[str, ParameterValue]:
+    """Normalize to `float` or `complex`, so that JIT compilers see stable input types.
+
+    An `int` value would otherwise trigger a re-trace once it becomes a `float`.
+    """
+    return {name: _coerce_scalar(value) for name, value in parameters.items()}
+
+
+def _coerce_scalar(value: ParameterValue) -> ParameterValue:
+    """Convert Python and NumPy scalars to `float` or `complex`.
+
+    Other values, such as JAX arrays and tracers, are returned unchanged, so that JAX
+    transformations can be applied to an estimator.
+
+    >>> _coerce_scalar(1)
+    1.0
+    >>> _coerce_scalar(np.complex64(1 + 2j))
+    (1+2j)
+    """
+    if isinstance(
+        value,
+        (complex, np.complexfloating),  # cspell:ignore complexfloating
+    ):
+        return complex(value)
+    if isinstance(value, (int, float, np.integer, np.floating)):
+        return float(value)
+    return value
+
+
+def _conjugate_complex_gradient(
+    gradient: Mapping[str, ParameterValue], /
+) -> dict[str, ParameterValue]:
+    """Conjugate the output of :func:`jax.grad`.
+
+    For complex-valued parameters, :func:`jax.grad` returns ∂f/∂x - i∂f/∂y. Its
+    conjugate is a complex number whose real and imaginary parts are (∂f/∂x, ∂f/∂y).
+    """
+    return {name: value.conjugate() for name, value in gradient.items()}
+
+
 def gradient_creator(
     function: Callable[[Mapping[str, ParameterValue]], ParameterValue],
     backend: EstimatorBackend | None = None,
@@ -115,19 +164,15 @@ def gradient_creator(
     """
     backend = _determine_backend(function, backend)
     if backend == "jax":
-        try:
-            jax = _initialize_jax()
-        except ImportError:  # pragma: no cover
-            raise_missing_module_error("jax", extras_require="jax")
+        initialize("jax")
+        import jax  # ruff:ignore[import-outside-top-level]
+
         gradient = jax.grad(function)
 
         def conjugated_gradient(
             parameters: Mapping[str, ParameterValue],
         ) -> dict[str, ParameterValue]:
-            # jax.grad() returns the conjugated Wirtinger derivative ∂f/∂x - i∂f/∂y
-            # for complex-valued parameters, so conjugate to get a complex number
-            # whose real and imaginary parts are (∂f/∂x, ∂f/∂y)
-            return {k: v.conjugate() for k, v in gradient(parameters).items()}
+            return _conjugate_complex_gradient(gradient(parameters))
 
         return conjugated_gradient
 
@@ -138,6 +183,164 @@ def gradient_creator(
         raise NotImplementedError(msg)
 
     return raise_gradient_not_implemented
+
+
+def _jit_compile(function: Callable, backend: EstimatorBackend) -> Callable:
+    if backend == "jax":
+        return jit_compile(backend)(function)
+    return function
+
+
+@cache
+def _create_chi_squared(backend: EstimatorBackend) -> Callable:
+    """Create a compiled function that reduces computed values to a chi-squared value.
+
+    The reduction is compiled separately from the intensity function: fusing them into
+    one XLA computation makes an estimator call about three times slower, and a new
+    closure per estimator would also recompile the whole model for every estimator. The
+    intensity function is already JIT-compiled per function object when it is created.
+    """
+    sum_function = find_function("sum", backend)
+
+    def chi_squared(
+        computed_values: np.ndarray, observed_values: np.ndarray, weights: np.ndarray
+    ) -> float:
+        return sum_function(weights * (computed_values - observed_values) ** 2)
+
+    return _jit_compile(chi_squared, backend)
+
+
+@cache
+def _create_unbinned_nll(backend: EstimatorBackend) -> Callable:
+    """Create a compiled function that reduces intensities to a negative log-likelihood.
+
+    Compiled separately from the intensity function for the same reasons as in
+    `_create_chi_squared`.
+    """
+    mean_function = find_function("mean", backend)
+    sum_function = find_function("sum", backend)
+    log_function = find_function("log", backend)
+
+    def unbinned_nll(
+        bare_intensities: np.ndarray,
+        phsp_intensities: np.ndarray,
+        phsp_weights: np.ndarray | None,
+        phsp_volume: float,
+    ) -> float:
+        if phsp_weights is not None:
+            phsp_intensities = phsp_weights * phsp_intensities
+        normalization_integral = phsp_volume * mean_function(phsp_intensities)
+        log_normalization = len(bare_intensities) * log_function(normalization_integral)
+        return log_normalization - sum_function(log_function(bare_intensities))
+
+    return _jit_compile(unbinned_nll, backend)
+
+
+def _convert_arrays_to_backend(
+    data: DataSample, /, backend: EstimatorBackend
+) -> DataSample:
+    """Move data arrays to the device once.
+
+    JIT-compiled estimator calls then do not pay a host-to-device transfer on every
+    evaluation.
+    """
+    if backend == "jax":
+        asarray = find_function("asarray", backend)
+        return {key: asarray(array) for key, array in data.items()}
+    return data
+
+
+def _select_arguments(function: Callable, data: DataSample) -> DataSample:
+    """Drop the columns that the function does not use, if its arguments are known."""
+    argument_order = getattr(function, "argument_order", None)
+    if argument_order is None:
+        return data
+    return {key: array for key, array in data.items() if key in argument_order}
+
+
+def _create_gradient(
+    create_core: Callable[[EstimatorBackend], Callable],
+    function: ParametrizedFunction[DataSample, np.ndarray],
+    backend: EstimatorBackend,
+) -> Callable[..., dict[str, ParameterValue]]:
+    """Create a JIT-compiled gradient of an estimator core, w.r.t. its parameters.
+
+    The compiled gradient is stored on the function object, so that it is reused by
+    every estimator for that function and for functions derived from it through
+    `~.ParametrizedFunction.with_parameters`. It refers back to the function, so that
+    both are released by the garbage collector once these functions are no longer in
+    use. The default parameter values are runtime arguments, because derived functions
+    differ in them.
+    """
+    if backend != "jax":
+
+        def raise_gradient_not_implemented(
+            parameters: Mapping[str, ParameterValue],
+            *data_args: DataSample | np.ndarray | float | None,
+        ) -> dict[str, ParameterValue]:
+            msg = f"Gradient not implemented for back-end {backend}."
+            raise NotImplementedError(msg)
+
+        return raise_gradient_not_implemented
+
+    compilation_cache = getattr(function, "_compilation_cache", None)
+    if compilation_cache is None:
+        compilation_cache = {}
+    if create_core not in compilation_cache:
+        core = create_core(backend)
+
+        def estimator(
+            parameters: Mapping[str, ParameterValue],
+            default_parameters: Mapping[str, ParameterValue],
+            *data_args: DataSample | np.ndarray | float | None,
+        ) -> float:
+            all_parameters = {**default_parameters, **parameters}
+            return core(lambda data: function(data, all_parameters), *data_args)
+
+        initialize("jax")
+        import jax  # ruff:ignore[import-outside-top-level]
+
+        compilation_cache[create_core] = jax.jit(jax.grad(estimator))
+    compiled_gradient = compilation_cache[create_core]
+
+    def gradient(
+        parameters: Mapping[str, ParameterValue],
+        *data_args: DataSample | np.ndarray | float | None,
+    ) -> dict[str, ParameterValue]:
+        return _conjugate_complex_gradient(
+            compiled_gradient(parameters, function.parameters, *data_args)
+        )
+
+    return gradient
+
+
+def _create_chi_squared_core(backend: EstimatorBackend) -> Callable:
+    chi_squared = _create_chi_squared(backend)
+
+    def core(
+        evaluate: Callable[[DataSample], np.ndarray],
+        domain: DataSample,
+        observed_values: np.ndarray,
+        weights: np.ndarray,
+    ) -> float:
+        return chi_squared(evaluate(domain), observed_values, weights)
+
+    return core
+
+
+def _create_unbinned_nll_core(backend: EstimatorBackend) -> Callable:
+    unbinned_nll = _create_unbinned_nll(backend)
+
+    def core(
+        evaluate: Callable[[DataSample], np.ndarray],
+        data: DataSample,
+        phsp: DataSample,
+        phsp_weights: np.ndarray | None,
+        phsp_volume: float,
+    ) -> float:
+        return unbinned_nll(evaluate(data), evaluate(phsp), phsp_weights, phsp_volume)
+
+    return core
 
 
 class ChiSquared(Estimator):
@@ -159,6 +362,8 @@ class ChiSquared(Estimator):
         :math:`\sum_{i=1}^n`. By default, this is the backend of the ``function``, if it
         has a ``backend`` attribute, or NumPy otherwise.
 
+    See :mod:`tensorwaves.estimator` for how data and gradients are handled with JAX.
+
     .. seealso::
 
         :doc:`/usage/chi-squared`
@@ -173,27 +378,37 @@ class ChiSquared(Estimator):
         backend: EstimatorBackend | None = None,
     ) -> None:
         backend = _determine_backend(function, backend)
-        self.__function = function
-        self.__domain = domain
-        self.__observed_values = observed_values
+        self.__domain = _convert_arrays_to_backend(
+            _select_arguments(function, domain), backend
+        )
         if weights is None:
             ones = find_function("ones", backend)
-            self.__weights = ones(len(self.__observed_values))
-        else:
-            self.__weights = weights
-
-        self.__gradient = gradient_creator(self.__call__, backend)
-        self.__sum = find_function("sum", backend)
+            weights = ones(len(observed_values))
+        converted = _convert_arrays_to_backend(
+            {"observed_values": observed_values, "weights": weights}, backend
+        )
+        self.__observed_values = converted["observed_values"]
+        self.__weights = converted["weights"]
+        self.__function = function
+        self.__chi_squared = _create_chi_squared(backend)
+        self.__gradient = _create_gradient(_create_chi_squared_core, function, backend)
 
     def __call__(self, parameters: Mapping[str, ParameterValue], /) -> float:
+        parameters = _coerce_parameter_types(parameters)
         computed_values = self.__function(self.__domain, parameters)
-        chi_squared = self.__weights * (computed_values - self.__observed_values) ** 2
-        return self.__sum(chi_squared)
+        return self.__chi_squared(
+            computed_values, self.__observed_values, self.__weights
+        )
 
     def gradient(
         self, parameters: Mapping[str, ParameterValue], /
     ) -> dict[str, ParameterValue]:
-        return self.__gradient(parameters)
+        return self.__gradient(
+            _coerce_parameter_types(parameters),
+            self.__domain,
+            self.__observed_values,
+            self.__weights,
+        )
 
 
 class UnbinnedNLL(Estimator):
@@ -229,6 +444,8 @@ class UnbinnedNLL(Estimator):
         be computed. By default, this is the backend of the ``function``, if it has a
         ``backend`` attribute, or NumPy otherwise.
 
+    See :mod:`tensorwaves.estimator` for how data and gradients are handled with JAX.
+
     .. seealso::
 
         :doc:`/usage/unbinned-fit`
@@ -243,28 +460,38 @@ class UnbinnedNLL(Estimator):
         backend: EstimatorBackend | None = None,
     ) -> None:
         backend = _determine_backend(function, backend)
-        self.__data = dict(data)  # shallow copy
-        self.__phsp = {k: v for k, v in phsp.items() if k != "weights"}
-        self.__phsp_weights = phsp.get("weights")
-        self.__function = function
-        self.__gradient = gradient_creator(self.__call__, backend)
-
-        self.__mean = find_function("mean", backend)
-        self.__sum = find_function("sum", backend)
-        self.__log = find_function("log", backend)
-
+        self.__data = _convert_arrays_to_backend(
+            _select_arguments(function, dict(data)), backend
+        )
+        phsp_without_weights = {k: v for k, v in phsp.items() if k != "weights"}
+        self.__phsp = _convert_arrays_to_backend(
+            _select_arguments(function, phsp_without_weights), backend
+        )
+        phsp_weights = {k: v for k, v in phsp.items() if k == "weights"}
+        self.__phsp_weights = _convert_arrays_to_backend(phsp_weights, backend).get(
+            "weights"
+        )
         self.__phsp_volume = phsp_volume
+        self.__function = function
+        self.__unbinned_nll = _create_unbinned_nll(backend)
+        self.__gradient = _create_gradient(_create_unbinned_nll_core, function, backend)
 
     def __call__(self, parameters: Mapping[str, ParameterValue], /) -> float:
-        data_intensities = self.__function(self.__data, parameters)
-        phsp_intensities = self.__function(self.__phsp, parameters)
-        if self.__phsp_weights is not None:
-            phsp_intensities = self.__phsp_weights * phsp_intensities
-        normalization_integral = self.__phsp_volume * self.__mean(phsp_intensities)
-        log_normalization = len(data_intensities) * self.__log(normalization_integral)
-        return log_normalization - self.__sum(self.__log(data_intensities))
+        parameters = _coerce_parameter_types(parameters)
+        return self.__unbinned_nll(
+            self.__function(self.__data, parameters),
+            self.__function(self.__phsp, parameters),
+            self.__phsp_weights,
+            self.__phsp_volume,
+        )
 
     def gradient(
         self, parameters: Mapping[str, ParameterValue], /
     ) -> dict[str, ParameterValue]:
-        return self.__gradient(parameters)
+        return self.__gradient(
+            _coerce_parameter_types(parameters),
+            self.__data,
+            self.__phsp,
+            self.__phsp_weights,
+            self.__phsp_volume,
+        )
