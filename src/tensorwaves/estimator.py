@@ -149,13 +149,13 @@ class ChiSquared(Estimator):
         self.__gradient = gradient_creator(self.__call__, backend)
         self.__sum = find_function("sum", backend)
 
-    def __call__(self, parameters: Mapping[str, ParameterValue]) -> float:
+    def __call__(self, parameters: Mapping[str, ParameterValue], /) -> float:
         computed_values = self.__function(self.__domain, parameters)
         chi_squared = self.__weights * (computed_values - self.__observed_values) ** 2
         return self.__sum(chi_squared)
 
     def gradient(
-        self, parameters: Mapping[str, ParameterValue]
+        self, parameters: Mapping[str, ParameterValue], /
     ) -> dict[str, ParameterValue]:
         return self.__gradient(parameters)
 
@@ -217,7 +217,7 @@ class UnbinnedNLL(Estimator):
 
         self.__phsp_volume = phsp_volume
 
-    def __call__(self, parameters: Mapping[str, ParameterValue]) -> float:
+    def __call__(self, parameters: Mapping[str, ParameterValue], /) -> float:
         data_intensities = self.__function(self.__data, parameters)
         phsp_intensities = self.__function(self.__phsp, parameters)
         if self.__phsp_weights is not None:
@@ -227,6 +227,6 @@ class UnbinnedNLL(Estimator):
         return log_normalization - self.__sum(self.__log(data_intensities))
 
     def gradient(
-        self, parameters: Mapping[str, ParameterValue]
+        self, parameters: Mapping[str, ParameterValue], /
     ) -> dict[str, ParameterValue]:
         return self.__gradient(parameters)

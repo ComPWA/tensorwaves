@@ -35,7 +35,7 @@ class ChainedDataTransformer(DataTransformer):
     transformers: tuple[DataTransformer, ...] = field(converter=to_tuple)
     extend: bool = True
 
-    def __call__(self, data: DataSample) -> DataSample:
+    def __call__(self, data: DataSample, /) -> DataSample:
         new_data = dict(data)
         weights = new_data.get("weights")
         for transformer in self.transformers:
@@ -51,7 +51,7 @@ class ChainedDataTransformer(DataTransformer):
 class IdentityTransformer(DataTransformer):
     """`.DataTransformer` that leaves a `.DataSample` intact."""
 
-    def __call__(self, data: DataSample) -> DataSample:
+    def __call__(self, data: DataSample, /) -> DataSample:
         return data
 
 
@@ -73,7 +73,7 @@ class SympyDataTransformer(DataTransformer):
         """Read-only access to the internal mapping of functions."""
         return dict(self.__functions)
 
-    def __call__(self, data: DataSample) -> DataSample:
+    def __call__(self, data: DataSample, /) -> DataSample:
         """Transform one `.DataSample` into another `.DataSample`."""
         return {key: function(data) for key, function in self.__functions.items()}
 
