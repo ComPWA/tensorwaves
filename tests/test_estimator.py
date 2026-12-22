@@ -600,6 +600,28 @@ def describe_UnbinnedNLL():
         np.testing.assert_allclose(batched_output, scalar_outputs, rtol=1e-8)
 
     @pytest.mark.parametrize("backend", ["jax", "numba", "numpy", "tensorflow"])
+    def it_broadcasts_parameter_arrays_against_each_other(backend: str):
+        x, mu, sigma = sp.symbols("x mu sigma")
+        function = create_parametrized_function(
+            expression=sp.exp(-(((x - mu) / sigma) ** 2) / 2),
+            parameters={mu: 0.5, sigma: 0.1},
+            backend=backend,
+        )
+        rng = np.random.default_rng(seed=0)
+        data = {"x": rng.normal(0.5, 0.1, size=200)}
+        phsp = {"x": rng.uniform(-2.0, 5.0, size=500), "weights": rng.uniform(size=500)}
+        estimator = UnbinnedNLL(function, data, phsp, phsp_volume=7.0)
+        mu_values = np.array([0.4, 0.5, 0.6])
+        sigma_values = np.array([0.1, 0.2])
+        grid = estimator({"mu": mu_values[:, None], "sigma": sigma_values[None, :]})
+        expected = [
+            [estimator({"mu": mu, "sigma": sigma}) for sigma in sigma_values]
+            for mu in mu_values
+        ]
+        assert grid.shape == (3, 2)
+        np.testing.assert_allclose(grid, expected, rtol=1e-8)
+
+    @pytest.mark.parametrize("backend", ["jax", "numba", "numpy", "tensorflow"])
     @pytest.mark.parametrize(
         "value", [2.0, np.array([1.0, 2.0])], ids=["scalar", "array"]
     )

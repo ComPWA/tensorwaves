@@ -502,6 +502,21 @@ class UnbinnedNLL(Estimator):
     >>> estimator({"a": bootstrapped_values}).shape
     (100,)
 
+    Parameter arrays of other shapes are broadcast against each other and the result has
+    their broadcast shape. This can be used to scan the likelihood over a grid:
+
+    >>> b = sp.Symbol("b")
+    >>> function = create_parametrized_function(
+    ...     1 + a * x + b * x**2,
+    ...     parameters={a: 1.0, b: 0.5},
+    ...     backend="numpy",
+    ... )
+    >>> estimator = UnbinnedNLL(function, data, phsp)
+    >>> a_values = np.linspace(0.5, 1.5, num=4)
+    >>> b_values = np.linspace(0.0, 1.0, num=3)
+    >>> estimator({"a": a_values[:, None], "b": b_values[None, :]}).shape
+    (4, 3)
+
     .. seealso::
 
         :doc:`/usage/unbinned-fit`
