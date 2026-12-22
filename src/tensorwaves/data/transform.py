@@ -7,7 +7,11 @@ from typing import TYPE_CHECKING
 from attrs import field, frozen
 
 from tensorwaves.function import PositionalArgumentFunction
-from tensorwaves.function.sympy import _get_free_symbols, _lambdify_normal_or_fast
+from tensorwaves.function.sympy import (
+    _get_free_symbols,
+    _lambdify_normal_or_fast,
+    _substitute_matrix_elements,
+)
 from tensorwaves.interface import DataSample, DataTransformer, Function
 
 from ._attrs import to_tuple
@@ -31,7 +35,7 @@ class ChainedDataTransformer(DataTransformer):
     transformers: tuple[DataTransformer, ...] = field(converter=to_tuple)
     extend: bool = True
 
-    def __call__(self, data: DataSample) -> DataSample:
+    def __call__(self, data: DataSample, /) -> DataSample:
         new_data = dict(data)
         weights = new_data.get("weights")
         for transformer in self.transformers:
@@ -47,7 +51,7 @@ class ChainedDataTransformer(DataTransformer):
 class IdentityTransformer(DataTransformer):
     """`.DataTransformer` that leaves a `.DataSample` intact."""
 
-    def __call__(self, data: DataSample) -> DataSample:
+    def __call__(self, data: DataSample, /) -> DataSample:
         return data
 
 
@@ -69,7 +73,7 @@ class SympyDataTransformer(DataTransformer):
         """Read-only access to the internal mapping of functions."""
         return dict(self.__functions)
 
-    def __call__(self, data: DataSample) -> DataSample:
+    def __call__(self, data: DataSample, /) -> DataSample:
         """Transform one `.DataSample` into another `.DataSample`."""
         return {key: function(data) for key, function in self.__functions.items()}
 
@@ -84,7 +88,8 @@ class SympyDataTransformer(DataTransformer):
         max_complexity: int | None = None,
     ) -> SympyDataTransformer:
         expanded_expressions: dict[str, sp.Expr] = {
-            str(k): expr.doit() for k, expr in expressions.items()
+            str(k): _substitute_matrix_elements(expr.doit())
+            for k, expr in expressions.items()
         }
         free_symbols: set[sp.Basic] = set()
         for expr in expanded_expressions.values():

@@ -18,6 +18,7 @@ from tensorwaves.interface import ParametrizedFunction
 from tensorwaves.optimizer.minuit import Minuit2
 
 if TYPE_CHECKING:
+    from tensorwaves.estimator import EstimatorBackend
     from tensorwaves.interface import DataSample, ParameterValue
 
 NUMPY_RNG = np.random.default_rng(12345)
@@ -92,7 +93,7 @@ def describe_ChiSquared():
     y_data = np.array([0, 1, 2])
 
     @pytest.mark.parametrize("backend", ["jax", "numpy", "tensorflow"])
-    def it_sums_the_squared_residuals(backend: str, linear_function):
+    def it_sums_the_squared_residuals(backend: EstimatorBackend, linear_function):
         estimator = ChiSquared(linear_function, x_data, y_data, backend=backend)
         assert estimator({}) == 0
         assert estimator({"b": 2}) == 5.0
@@ -102,7 +103,9 @@ def describe_ChiSquared():
         )
 
     @pytest.mark.parametrize("backend", ["jax", "numpy", "tensorflow"])
-    def it_scales_the_residuals_with_the_weights(backend: str, linear_function):
+    def it_scales_the_residuals_with_the_weights(
+        backend: EstimatorBackend, linear_function
+    ):
         estimator = ChiSquared(
             linear_function,
             x_data,
@@ -307,6 +310,55 @@ def describe_create_cached_function():
         intensities = function(domain)
         cached_intensities = cached_function(cached_domain)
         np.testing.assert_allclose(intensities, cached_intensities)
+
+    def it_accepts_matrix_elements_as_variables(backend: str):
+        a = sp.Symbol("a")
+        M = sp.MatrixSymbol("M", 2, 2)  # ruff:ignore[non-lowercase-variable-in-function]
+        expression = a * M[0, 0] + sp.exp(M[1, 1])
+        parameters: dict[sp.Basic, ParameterValue] = {a: 1.5}
+        cached_function, cache_transformer = create_cached_function(
+            expression, parameters, backend, free_parameters={a}
+        )
+        function = create_parametrized_function(expression, parameters, backend)
+        domain = {"M[0, 0]": np.linspace(-1, +1, num=5), "M[1, 1]": np.ones(5)}
+        np.testing.assert_allclose(
+            cached_function(cache_transformer(domain)), function(domain)
+        )
+
+    def it_accepts_matrix_elements_as_parameters(backend: str):
+        x = sp.Symbol("x")
+        M = sp.MatrixSymbol("M", 2, 2)  # ruff:ignore[non-lowercase-variable-in-function]
+        expression = M[0, 0] * sp.exp(x) + M[1, 1] * sp.cos(x) ** 2
+        parameters: dict[sp.Basic, ParameterValue] = {M[0, 0]: 1.5, M[1, 1]: -0.7}
+        cached_function, cache_transformer = create_cached_function(
+            expression, parameters, backend, free_parameters={M[0, 0]}
+        )
+        assert set(cached_function.parameters) == {"M[0, 0]"}
+        function = create_parametrized_function(expression, parameters, backend)
+        domain = {"x": np.linspace(-1, +1, num=5)}
+        np.testing.assert_allclose(
+            cached_function(cache_transformer(domain)), function(domain)
+        )
+        new_parameters = {"M[0, 0]": 2.5}
+        np.testing.assert_allclose(
+            cached_function(cache_transformer(domain), new_parameters),
+            function(domain, new_parameters),
+        )
+
+    def it_accepts_indexed_parameters(backend: str):
+        x = sp.Symbol("x")
+        p = sp.IndexedBase("p")
+        expression = p[0] * sp.exp(x) + p[1] * sp.cos(x) ** 2
+        parameters = {p[0]: 1.5, p[1]: -0.7}
+        cached_function, cache_transformer = create_cached_function(
+            expression, parameters, backend, free_parameters={p[0]}
+        )
+        assert set(cached_function.parameters) == {"p[0]"}
+        function = create_parametrized_function(expression, parameters, backend)
+        domain = {"x": np.linspace(-1, +1, num=5)}
+        np.testing.assert_allclose(
+            cached_function(cache_transformer(domain)), function(domain)
+        )
 
 
 def describe_UnbinnedNLL():

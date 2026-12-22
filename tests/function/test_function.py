@@ -5,7 +5,6 @@ import pytest
 import sympy as sp
 
 from tensorwaves.function import (
-    BackendFunction,
     ParametrizedBackendFunction,
     PositionalArgumentFunction,
     get_source_code,
@@ -43,7 +42,6 @@ def describe_ParametrizedBackendFunction():
         assert callable(function.function)
 
     def it_exposes_the_computational_backend(function: ParametrizedBackendFunction):
-        assert isinstance(function, BackendFunction)
         assert function.backend == "numpy"
         assert function.with_parameters({}).backend == "numpy"
 

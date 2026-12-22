@@ -6,7 +6,7 @@ All estimators have to implement the `.Estimator` interface.
 from __future__ import annotations
 
 from functools import cache
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal, get_args
 
 from tensorwaves.config import _initialize_jax
 from tensorwaves.data.transform import SympyDataTransformer
@@ -25,6 +25,13 @@ if TYPE_CHECKING:
 
     import numpy as np
     import sympy as sp
+
+EstimatorBackend = Literal["jax", "numba", "numpy", "tensorflow"]
+"""Computational backend with which an estimator can compute its sums.
+
+This set is smaller than what :func:`.create_function` accepts, because that function
+passes any other backend name on to :func:`~sympy.utilities.lambdify.lambdify`.
+"""
 
 
 def create_cached_function(
@@ -77,13 +84,25 @@ def create_cached_function(
     return cached_function, cache_transformer
 
 
-def _determine_backend(function: Callable, backend: str | None) -> str:
-    if backend is not None:
-        return backend
-    function_backend = getattr(function, "backend", None)
-    if function_backend is None:
+def _determine_backend(function: Callable, backend: str | None) -> EstimatorBackend:
+    """Select the backend of an estimator and check that estimators support it.
+
+    >>> _determine_backend(function=abs, backend=None)
+    'numpy'
+    >>> _determine_backend(function=abs, backend="math")
+    Traceback (most recent call last):
+        ...
+    ValueError: Backend must be one of ['jax', 'numba', 'numpy', 'tensorflow'], got "math"
+    """
+    if backend is None:
+        backend = getattr(function, "backend", None)
+    if backend is None:
         return "numpy"
-    return function_backend
+    supported_backends = get_args(EstimatorBackend)
+    if backend not in supported_backends:
+        msg = f'Backend must be one of {sorted(supported_backends)}, got "{backend}"'
+        raise ValueError(msg)
+    return backend  # ty:ignore[invalid-explicit-return]
 
 
 def _coerce_parameter_types(
@@ -115,12 +134,12 @@ def _conjugate_complex_gradient(
 
 def gradient_creator(
     function: Callable[[Mapping[str, ParameterValue]], ParameterValue],
-    backend: str | None = None,
+    backend: EstimatorBackend | None = None,
 ) -> Callable[[Mapping[str, ParameterValue]], dict[str, ParameterValue]]:
     """Create a function that computes the gradient with respect to the parameters.
 
     If no ``backend`` is given, it is the backend that the ``function`` exposes through
-    a ``backend`` attribute (see `.BackendFunction`), or NumPy if there is none.
+    a ``backend`` attribute, or NumPy if there is none.
     """
     backend = _determine_backend(function, backend)
     if backend == "jax":
@@ -143,7 +162,7 @@ def gradient_creator(
     return raise_gradient_not_implemented
 
 
-def _jit_compile(function: Callable, backend: str) -> Callable:
+def _jit_compile(function: Callable, backend: EstimatorBackend) -> Callable:
     if backend == "jax":
         jax = _import_jax()
         return jax.jit(function)
@@ -155,7 +174,7 @@ def _jit_compile(function: Callable, backend: str) -> Callable:
 # closure per estimator would also recompile the whole model for every estimator. The
 # intensity function is already JIT-compiled per function object when it is created.
 @cache
-def _create_chi_squared(backend: str) -> Callable:
+def _create_chi_squared(backend: EstimatorBackend) -> Callable:
     sum_function = find_function("sum", backend)
 
     def chi_squared(
@@ -167,7 +186,7 @@ def _create_chi_squared(backend: str) -> Callable:
 
 
 @cache
-def _create_unbinned_nll(backend: str) -> Callable:
+def _create_unbinned_nll(backend: EstimatorBackend) -> Callable:
     mean_function = find_function("mean", backend)
     sum_function = find_function("sum", backend)
     log_function = find_function("log", backend)
@@ -187,7 +206,9 @@ def _create_unbinned_nll(backend: str) -> Callable:
     return _jit_compile(unbinned_nll, backend)
 
 
-def _convert_arrays_to_backend(data: DataSample, backend: str) -> DataSample:
+def _convert_arrays_to_backend(
+    data: DataSample, backend: EstimatorBackend
+) -> DataSample:
     # move data arrays to the device once, so that JIT-compiled estimator calls
     # do not pay a host-to-device transfer on every evaluation
     if backend == "jax":
@@ -197,9 +218,9 @@ def _convert_arrays_to_backend(data: DataSample, backend: str) -> DataSample:
 
 
 def _create_gradient(
-    create_core: Callable[[str], Callable],
+    create_core: Callable[[EstimatorBackend], Callable],
     function: ParametrizedFunction[DataSample, np.ndarray],
-    backend: str,
+    backend: EstimatorBackend,
 ) -> Callable[..., dict[str, ParameterValue]]:
     """Create a JIT-compiled gradient of an estimator core, w.r.t. its parameters.
 
@@ -248,7 +269,7 @@ def _create_gradient(
     return gradient
 
 
-def _create_chi_squared_core(backend: str) -> Callable:
+def _create_chi_squared_core(backend: EstimatorBackend) -> Callable:
     chi_squared = _create_chi_squared(backend)
 
     def core(
@@ -262,7 +283,7 @@ def _create_chi_squared_core(backend: str) -> Callable:
     return core
 
 
-def _create_unbinned_nll_core(backend: str) -> Callable:
+def _create_unbinned_nll_core(backend: EstimatorBackend) -> Callable:
     unbinned_nll = _create_unbinned_nll(backend)
 
     def core(
@@ -294,7 +315,7 @@ class ChiSquared(Estimator):
         uncertainty in each measured value of :math:`y_i`.
     :param backend: Computational backend with which to compute the sum
         :math:`\sum_{i=1}^n`. By default, this is the backend of the ``function``, if it
-        exposes one (see `.BackendFunction`).
+        has a ``backend`` attribute, or NumPy otherwise.
 
     On the JAX backend, the analytic :meth:`gradient` of the full estimator is
     JIT-compiled once and cached over all further evaluations.
@@ -310,7 +331,7 @@ class ChiSquared(Estimator):
         domain: DataSample,
         observed_values: np.ndarray,
         weights: np.ndarray | None = None,
-        backend: str | None = None,
+        backend: EstimatorBackend | None = None,
     ) -> None:
         backend = _determine_backend(function, backend)
         self.__domain = _convert_arrays_to_backend(domain, backend)
@@ -326,7 +347,7 @@ class ChiSquared(Estimator):
         self.__chi_squared = _create_chi_squared(backend)
         self.__gradient = _create_gradient(_create_chi_squared_core, function, backend)
 
-    def __call__(self, parameters: Mapping[str, ParameterValue]) -> float:
+    def __call__(self, parameters: Mapping[str, ParameterValue], /) -> float:
         parameters = _coerce_parameter_types(parameters)
         computed_values = self.__function(self.__domain, parameters)
         return self.__chi_squared(
@@ -334,7 +355,7 @@ class ChiSquared(Estimator):
         )
 
     def gradient(
-        self, parameters: Mapping[str, ParameterValue]
+        self, parameters: Mapping[str, ParameterValue], /
     ) -> dict[str, ParameterValue]:
         return self.__gradient(
             _coerce_parameter_types(parameters),
@@ -374,8 +395,8 @@ class UnbinnedNLL(Estimator):
     :param phsp_volume: Optional phase space volume :math:`V`, used in the normalization
         factor. Default: :math:`V=1`.
     :param backend: The computational back-end with which the sums and averages should
-        be computed. By default, this is the backend of the ``function``, if it exposes
-        one (see `.BackendFunction`).
+        be computed. By default, this is the backend of the ``function``, if it has a
+        ``backend`` attribute, or NumPy otherwise.
 
     On the JAX backend, the analytic :meth:`gradient` of the full estimator is
     JIT-compiled once and cached over all further evaluations.
@@ -391,7 +412,7 @@ class UnbinnedNLL(Estimator):
         data: DataSample,
         phsp: DataSample,
         phsp_volume: float = 1.0,
-        backend: str | None = None,
+        backend: EstimatorBackend | None = None,
     ) -> None:
         backend = _determine_backend(function, backend)
         self.__data = _convert_arrays_to_backend(dict(data), backend)
@@ -403,7 +424,7 @@ class UnbinnedNLL(Estimator):
         self.__unbinned_nll = _create_unbinned_nll(backend)
         self.__gradient = _create_gradient(_create_unbinned_nll_core, function, backend)
 
-    def __call__(self, parameters: Mapping[str, ParameterValue]) -> float:
+    def __call__(self, parameters: Mapping[str, ParameterValue], /) -> float:
         parameters = _coerce_parameter_types(parameters)
         return self.__unbinned_nll(
             self.__function(self.__data, parameters),
@@ -413,7 +434,7 @@ class UnbinnedNLL(Estimator):
         )
 
     def gradient(
-        self, parameters: Mapping[str, ParameterValue]
+        self, parameters: Mapping[str, ParameterValue], /
     ) -> dict[str, ParameterValue]:
         return self.__gradient(
             _coerce_parameter_types(parameters),
