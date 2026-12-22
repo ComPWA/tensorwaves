@@ -10,8 +10,8 @@ from attrs import field, frozen
 
 from tensorwaves.interface import (
     Array,
-    DataSample,
     Function,
+    FunctionInput,
     ParameterType,
     ParameterValue,
     ParametrizedFunction,
@@ -68,7 +68,7 @@ def _to_tuple(argument_order: Iterable[str]) -> tuple[str, ...]:
 
 
 @frozen
-class PositionalArgumentFunction(Function[DataSample, Array]):
+class PositionalArgumentFunction(Function[FunctionInput, Array]):
     """Wrapper around a function with positional arguments.
 
     This class provides a :meth:`~.Function.__call__` that can take a `.DataSample` for
@@ -91,12 +91,12 @@ class PositionalArgumentFunction(Function[DataSample, Array]):
     backend: str | None = None
     """Name of the computational backend that :attr:`function` was compiled for."""
 
-    def __call__(self, data: DataSample, /) -> Array:
+    def __call__(self, data: FunctionInput, /) -> Array:
         args = [data[var_name] for var_name in self.argument_order]
         return self.function(*args)
 
 
-class ParametrizedBackendFunction(ParametrizedFunction[DataSample, Array]):
+class ParametrizedBackendFunction(ParametrizedFunction[FunctionInput, Array]):
     """Implements `.ParametrizedFunction` for a specific computational back-end.
 
     Arrays of parameter values need an additional axis, so that they broadcast against
@@ -136,7 +136,7 @@ class ParametrizedBackendFunction(ParametrizedFunction[DataSample, Array]):
 
     def __call__(
         self,
-        data: DataSample,
+        data: FunctionInput,
         /,
         parameters: Mapping[str, ParameterType] | None = None,
     ) -> Array:

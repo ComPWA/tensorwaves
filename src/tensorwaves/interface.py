@@ -21,7 +21,7 @@ if TYPE_CHECKING:  # pragma: no cover
     from IPython.lib.pretty import PrettyPrinter
 
 
-InputType = TypeVar("InputType")
+InputType = TypeVar("InputType", contravariant=True)  # ruff: ignore[type-name-incorrect-variance]
 """The argument type of a :meth:`.Function.__call__`."""
 OutputType = TypeVar("OutputType")
 """The return type of a :meth:`.Function.__call__`."""
@@ -69,6 +69,12 @@ A single call avoids the overhead of a Python loop. This helps most on a GPU, or
 CPU with small data samples. Memory use scales with the number of parameter points times
 the number of events, so split sets of parameter points that do not fit in memory. On a
 CPU, smaller chunks can also be faster for large data samples.
+"""
+FunctionInput: TypeAlias = Mapping[str, ParameterType]
+"""Input for functions that are created from an expression.
+
+This is a wider, read-only variant of `DataSample`: any `DataSample` is a valid input,
+but values may also be scalars, which are broadcast against the arrays.
 """
 
 
