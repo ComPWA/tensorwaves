@@ -117,7 +117,8 @@ class ParametrizedBackendFunction(ParametrizedFunction[DataSample, np.ndarray]):
 
         Filled by the `.estimator` module and shared with functions created through
         :meth:`with_parameters`, so that new estimators do not trigger a recompilation.
-        Stored per instance, so that the compiled code is released with the functions.
+        Stored per instance, so that the garbage collector can release the compiled code
+        once these functions are no longer in use.
         """
 
     def __call__(

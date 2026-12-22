@@ -225,7 +225,7 @@ def _create_unbinned_nll(backend: EstimatorBackend) -> Callable:
 
 
 def _convert_arrays_to_backend(
-    data: DataSample, backend: EstimatorBackend
+    data: DataSample, /, backend: EstimatorBackend
 ) -> DataSample:
     # move data arrays to the device once, so that JIT-compiled estimator calls
     # do not pay a host-to-device transfer on every evaluation
@@ -233,6 +233,14 @@ def _convert_arrays_to_backend(
         jax = _import_jax()
         return {key: jax.numpy.asarray(array) for key, array in data.items()}
     return data
+
+
+def _select_arguments(function: Callable, data: DataSample) -> DataSample:
+    """Drop the columns that the function does not use, if its arguments are known."""
+    argument_order = getattr(function, "argument_order", None)
+    if argument_order is None:
+        return data
+    return {key: array for key, array in data.items() if key in argument_order}
 
 
 def _create_gradient(
@@ -244,8 +252,10 @@ def _create_gradient(
 
     The compiled gradient is stored on the function object, so that it is reused by
     every estimator for that function and for functions derived from it through
-    `~.ParametrizedFunction.with_parameters`, and is released together with them. The
-    default parameter values are therefore runtime arguments.
+    `~.ParametrizedFunction.with_parameters`. It refers back to the function, so that
+    both are released by the garbage collector once these functions are no longer in
+    use. The default parameter values are runtime arguments, because derived functions
+    differ in them.
     """
     if backend != "jax":
 
@@ -352,7 +362,9 @@ class ChiSquared(Estimator):
         backend: EstimatorBackend | None = None,
     ) -> None:
         backend = _determine_backend(function, backend)
-        self.__domain = _convert_arrays_to_backend(domain, backend)
+        self.__domain = _convert_arrays_to_backend(
+            _select_arguments(function, domain), backend
+        )
         if weights is None:
             ones = find_function("ones", backend)
             weights = ones(len(observed_values))
@@ -433,10 +445,17 @@ class UnbinnedNLL(Estimator):
         backend: EstimatorBackend | None = None,
     ) -> None:
         backend = _determine_backend(function, backend)
-        self.__data = _convert_arrays_to_backend(dict(data), backend)
-        converted_phsp = _convert_arrays_to_backend(dict(phsp), backend)
-        self.__phsp = {k: v for k, v in converted_phsp.items() if k != "weights"}
-        self.__phsp_weights = converted_phsp.get("weights")
+        self.__data = _convert_arrays_to_backend(
+            _select_arguments(function, dict(data)), backend
+        )
+        phsp_without_weights = {k: v for k, v in phsp.items() if k != "weights"}
+        self.__phsp = _convert_arrays_to_backend(
+            _select_arguments(function, phsp_without_weights), backend
+        )
+        phsp_weights = {k: v for k, v in phsp.items() if k == "weights"}
+        self.__phsp_weights = _convert_arrays_to_backend(phsp_weights, backend).get(
+            "weights"
+        )
         self.__phsp_volume = phsp_volume
         self.__function = function
         self.__unbinned_nll = _create_unbinned_nll(backend)

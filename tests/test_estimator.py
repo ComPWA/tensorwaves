@@ -226,6 +226,19 @@ def describe_ChiSquared():
         estimator = ChiSquared(function, {"x": np.ones(3)}, np.zeros(3))
         assert estimator({"a": to_complex(1 + 2j)}) == pytest.approx(3 * 5**2)
 
+    @pytest.mark.parametrize("backend", ["jax", "numpy"])
+    def it_ignores_unused_data_columns(backend: str):
+        x, a = sp.symbols("x a")
+        function = create_parametrized_function(a * x, {a: 1.0}, backend=backend)
+        domain = {
+            "x": np.ones(3),
+            "label": np.array(["a", "b", "c"]),
+        }
+        estimator = ChiSquared(function, domain, np.zeros(3))
+        assert estimator({"a": 2.0}) == pytest.approx(12)
+        if backend == "jax":
+            assert estimator.gradient({"a": 2.0}) == pytest.approx({"a": 12})
+
     def it_supports_jax_transformations():
         import jax
 
@@ -418,6 +431,17 @@ def describe_UnbinnedNLL():
         assert gradient["b"] == pytest.approx(
             (expected_nll(1.0, 0.5 + step) - expected_nll(1.0, 0.5 - step)) / (2 * step)
         )
+
+    @pytest.mark.parametrize("backend", ["jax", "numpy"])
+    def it_ignores_unused_data_columns(backend: str):
+        x, a = sp.symbols("x a")
+        function = create_parametrized_function(a * x, {a: 1.0}, backend=backend)
+        data = {"x": np.ones(3), "label": np.array(["a", "b", "c"])}
+        phsp = {**data, "weights": np.full(3, fill_value=2.0)}
+        estimator = UnbinnedNLL(function, data, phsp)
+        assert estimator({"a": 3.0}) == pytest.approx(3 * np.log(2))
+        if backend == "jax":
+            assert estimator.gradient({"a": 3.0}) == pytest.approx({"a": 0}, abs=1e-6)
 
     def it_does_not_modify_the_phase_space_sample():
         function = ParametrizedBackendFunction(
