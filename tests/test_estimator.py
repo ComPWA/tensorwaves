@@ -11,13 +11,20 @@ import sympy as sp
 
 from tensorwaves.data import NumpyDomainGenerator, NumpyUniformRNG
 from tensorwaves.data.transform import SympyDataTransformer
-from tensorwaves.estimator import ChiSquared, UnbinnedNLL, create_cached_function
+from tensorwaves.estimator import (
+    ChiSquared,
+    UnbinnedNLL,
+    create_cached_function,
+    gradient_creator,
+)
 from tensorwaves.function import ParametrizedBackendFunction, PositionalArgumentFunction
 from tensorwaves.function.sympy import create_parametrized_function
 from tensorwaves.interface import ParametrizedFunction
 from tensorwaves.optimizer.minuit import Minuit2
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from tensorwaves.estimator import EstimatorBackend
     from tensorwaves.interface import DataSample, ParameterValue
 
@@ -208,6 +215,29 @@ def describe_ChiSquared():
         estimator = ChiSquared(function, {"x": np.ones(3)}, np.zeros(3))
         with pytest.raises(ValueError, match="do not exist in function arguments"):
             estimator.gradient({"c": 1.0})
+
+    @pytest.mark.parametrize("backend", ["jax", "numpy"])
+    @pytest.mark.parametrize("to_complex", [complex, np.complex64, np.array])
+    def it_preserves_complex_parameter_values(backend: str, to_complex: Callable):
+        x, a = sp.symbols("x a")
+        function = create_parametrized_function(
+            sp.Abs(a * x) ** 2, {a: 1.0}, backend=backend
+        )
+        estimator = ChiSquared(function, {"x": np.ones(3)}, np.zeros(3))
+        assert estimator({"a": to_complex(1 + 2j)}) == pytest.approx(3 * 5**2)
+
+    def it_supports_jax_transformations():
+        import jax
+
+        x, a = sp.symbols("x a")
+        function = create_parametrized_function(a * x, {a: 1.0}, backend="jax")
+        estimator = ChiSquared(function, {"x": np.ones(3)}, np.zeros(3))
+        parameters = {"a": 2.0}
+        assert jax.jit(estimator)(parameters) == pytest.approx(12)
+        assert jax.hessian(estimator)(parameters)["a"]["a"] == pytest.approx(6)
+        gradient = gradient_creator(estimator, backend="jax")(parameters)
+        assert gradient == pytest.approx({"a": 12})
+        assert estimator.gradient(parameters) == pytest.approx({"a": 12})
 
     def it_computes_the_gradient_of_an_unhashable_function():
         class UnhashableFunction(ParametrizedFunction):

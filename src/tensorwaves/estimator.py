@@ -3,10 +3,14 @@
 All estimators have to implement the `.Estimator` interface.
 """
 
+# cspell:ignore complexfloating
+
 from __future__ import annotations
 
 from functools import cache
 from typing import TYPE_CHECKING, Literal, get_args
+
+import numpy as np
 
 from tensorwaves.config import _initialize_jax
 from tensorwaves.data.transform import SympyDataTransformer
@@ -23,7 +27,6 @@ from tensorwaves.interface import (
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
 
-    import numpy as np
     import sympy as sp
 
 EstimatorBackend = Literal["jax", "numba", "numpy", "tensorflow"]
@@ -110,10 +113,25 @@ def _coerce_parameter_types(
 ) -> dict[str, ParameterValue]:
     # normalize to float/complex so that JIT compilers see stable input types
     # (an int value would otherwise trigger a re-trace once it becomes a float)
-    return {
-        name: complex(value) if isinstance(value, complex) else float(value)
-        for name, value in parameters.items()
-    }
+    return {name: _coerce_scalar(value) for name, value in parameters.items()}
+
+
+def _coerce_scalar(value: ParameterValue) -> ParameterValue:
+    """Convert Python and NumPy scalars to `float` or `complex`.
+
+    Other values, such as JAX arrays and tracers, are returned unchanged, so that JAX
+    transformations can be applied to an estimator.
+
+    >>> _coerce_scalar(1)
+    1.0
+    >>> _coerce_scalar(np.complex64(1 + 2j))
+    (1+2j)
+    """
+    if isinstance(value, (complex, np.complexfloating)):
+        return complex(value)
+    if isinstance(value, (int, float, np.integer, np.floating)):
+        return float(value)
+    return value
 
 
 def _import_jax():  # ruff: ignore[missing-return-annotation-for-private-function]
