@@ -33,7 +33,7 @@ class Function(ABC, Generic[InputType, OutputType]):
     """
 
     @abstractmethod
-    def __call__(self, data: InputType) -> OutputType: ...
+    def __call__(self, data: InputType, /) -> OutputType: ...
 
 
 DataSample = dict[str, np.ndarray]
@@ -62,6 +62,7 @@ class ParametrizedFunction(Function[InputType, OutputType]):
     def __call__(
         self,
         data: InputType,
+        /,
         parameters: Mapping[str, ParameterValue] | None = None,
     ) -> OutputType:
         """Evaluate the function over ``data`` for these parameter values.
@@ -77,7 +78,7 @@ class ParametrizedFunction(Function[InputType, OutputType]):
 
     @abstractmethod
     def with_parameters(
-        self, parameters: Mapping[str, ParameterValue]
+        self, parameters: Mapping[str, ParameterValue], /
     ) -> ParametrizedFunction[InputType, OutputType]:
         """Create a new function with updated default parameter values."""
 
@@ -99,12 +100,12 @@ class Estimator(Function[Mapping[str, ParameterValue], float]):
     """
 
     @abstractmethod
-    def __call__(self, parameters: Mapping[str, ParameterValue]) -> float:  # ty:ignore[lost-keyword-for-regular-parameter]
+    def __call__(self, parameters: Mapping[str, ParameterValue], /) -> float:
         """Compute estimator value for this combination of parameter values."""
 
     @abstractmethod
     def gradient(
-        self, parameters: Mapping[str, ParameterValue]
+        self, parameters: Mapping[str, ParameterValue], /
     ) -> dict[str, ParameterValue]:
         """Calculate gradient for given parameter mapping."""
 

@@ -90,7 +90,7 @@ class PositionalArgumentFunction(Function[DataSample, np.ndarray]):
     backend: str | None = None
     """Name of the computational backend that :attr:`function` was compiled for."""
 
-    def __call__(self, data: DataSample) -> np.ndarray:
+    def __call__(self, data: DataSample, /) -> np.ndarray:
         args = [data[var_name] for var_name in self.argument_order]
         return self.function(*args)
 
@@ -116,6 +116,7 @@ class ParametrizedBackendFunction(ParametrizedFunction[DataSample, np.ndarray]):
     def __call__(
         self,
         data: DataSample,
+        /,
         parameters: Mapping[str, ParameterValue] | None = None,
     ) -> np.ndarray:
         extended_data = {**data, **self.__merge_parameters(parameters)}
@@ -138,7 +139,7 @@ class ParametrizedBackendFunction(ParametrizedFunction[DataSample, np.ndarray]):
         return dict(self.__parameters)
 
     def with_parameters(
-        self, parameters: Mapping[str, ParameterValue]
+        self, parameters: Mapping[str, ParameterValue], /
     ) -> ParametrizedBackendFunction:
         return ParametrizedBackendFunction(
             function=self.function,
