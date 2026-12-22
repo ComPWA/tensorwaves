@@ -1,4 +1,3 @@
-# cspell:ignore vmap vmapped
 from __future__ import annotations
 
 import gc
@@ -625,6 +624,7 @@ def describe_UnbinnedNLL():
                 estimator.gradient(parameters)  # ty:ignore[invalid-argument-type]
 
     def it_matches_jax_vmap_for_batched_evaluation():
+        # cspell:ignore vmap vmapped
         jax = pytest.importorskip("jax")
         x, mu, sigma = sp.symbols("x mu sigma")
         function = create_parametrized_function(
