@@ -124,7 +124,7 @@ def _import_jax():  # ruff: ignore[missing-return-annotation-for-private-functio
 
 
 def _conjugate_complex_gradient(
-    gradient: Mapping[str, ParameterValue],
+    gradient: Mapping[str, ParameterValue], /
 ) -> dict[str, ParameterValue]:
     # jax.grad() returns the conjugated Wirtinger derivative ∂f/∂x - i∂f/∂y
     # for complex-valued parameters, so conjugate to get a complex number
