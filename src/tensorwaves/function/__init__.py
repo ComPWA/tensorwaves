@@ -104,7 +104,9 @@ class ParametrizedBackendFunction(ParametrizedFunction[FunctionInput, Array]):
 
     >>> import numpy as np
     >>> function = ParametrizedBackendFunction(
-    ...     lambda a, x: a * x, argument_order=("a", "x"), parameters={"a": 1.0}
+    ...     lambda a, x: a * x,
+    ...     argument_order=("a", "x"),
+    ...     parameters={"a": 1.0},
     ... )
     >>> data = {"x": np.array([1.0, 2.0, 3.0])}
     >>> a_values = np.array([1.0, 10.0])
