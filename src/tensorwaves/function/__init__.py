@@ -87,6 +87,8 @@ class PositionalArgumentFunction(Function[DataSample, np.ndarray]):
         converter=_to_tuple, validator=[_all_str, _all_unique]
     )
     """Ordered labels for each positional argument."""
+    backend: str | None = None
+    """Name of the computational backend that :attr:`function` was compiled for."""
 
     def __call__(self, data: DataSample, /) -> np.ndarray:
         args = [data[var_name] for var_name in self.argument_order]
@@ -106,8 +108,9 @@ class ParametrizedBackendFunction(ParametrizedFunction[DataSample, np.ndarray]):
         function: Callable[..., np.ndarray],
         argument_order: Iterable[str],
         parameters: Mapping[str, ParameterValue],
+        backend: str | None = None,
     ) -> None:
-        self.__function = PositionalArgumentFunction(function, argument_order)
+        self.__function = PositionalArgumentFunction(function, argument_order, backend)
         self.__parameters = dict(parameters)
 
     def __call__(
@@ -128,6 +131,10 @@ class ParametrizedBackendFunction(ParametrizedFunction[DataSample, np.ndarray]):
         return self.__function.argument_order
 
     @property
+    def backend(self) -> str | None:
+        return self.__function.backend
+
+    @property
     def parameters(self) -> dict[str, ParameterValue]:
         return dict(self.__parameters)
 
@@ -138,6 +145,7 @@ class ParametrizedBackendFunction(ParametrizedFunction[DataSample, np.ndarray]):
             function=self.function,
             argument_order=self.argument_order,
             parameters=self.__merge_parameters(parameters),
+            backend=self.backend,
         )
 
     def __merge_parameters(
