@@ -262,27 +262,6 @@ def _convert_arrays_to_backend(
     return data
 
 
-def _validate_event_axis(intensities: Array, n_events: int) -> None:
-    """Check that there is one intensity per event along the last axis.
-
-    A function that does not depend on the data returns fewer values, so that a
-    reduction over the last axis would count the wrong number of events.
-
-    >>> _validate_event_axis(np.ones((2, 5)), n_events=5)
-    >>> _validate_event_axis(np.ones((2, 1)), n_events=5)
-    Traceback (most recent call last):
-        ...
-    ValueError: Expected 5 intensities along the last axis, but got shape (2, 1). Does the function depend on the data?
-    """
-    shape = tuple(np.shape(intensities))
-    if shape[-1:] != (n_events,):
-        msg = (
-            f"Expected {n_events} intensities along the last axis, but got shape"
-            f" {shape}. Does the function depend on the data?"
-        )
-        raise ValueError(msg)
-
-
 def _select_arguments(function: Callable, data: DataSample) -> DataSample:
     """Drop the columns that the function does not use, if its arguments are known."""
     argument_order = getattr(function, "argument_order", None)
@@ -340,11 +319,30 @@ def _create_gradient(
         parameters: Mapping[str, ParameterValue],
         *data_args: DataSample | Array | float | None,
     ) -> dict[str, ParameterValue]:
+        _validate_scalar_parameters(parameters)
         return _conjugate_complex_gradient(
             compiled_gradient(parameters, function.parameters, *data_args)
         )
 
     return gradient
+
+
+def _validate_scalar_parameters(parameters: Mapping[str, ParameterType], /) -> None:
+    """Check that a gradient is requested for a single parameter point.
+
+    >>> _validate_scalar_parameters({"a": 1.0, "b": np.array(2.0)})
+    >>> _validate_scalar_parameters({"a": 1.0, "b": np.array([2.0, 3.0])})
+    Traceback (most recent call last):
+        ...
+    ValueError: Gradients can only be computed for scalar parameter values, but got arrays for b
+    """
+    array_names = [name for name, value in parameters.items() if np.ndim(value) > 0]
+    if array_names:
+        msg = (
+            "Gradients can only be computed for scalar parameter values, but got arrays"
+            f" for {', '.join(array_names)}"
+        )
+        raise ValueError(msg)
 
 
 def _create_chi_squared_core(backend: EstimatorBackend) -> Callable:
@@ -566,3 +564,24 @@ class UnbinnedNLL(Estimator):
             self.__phsp_weights,
             self.__phsp_volume,
         )
+
+
+def _validate_event_axis(intensities: Array, n_events: int) -> None:
+    """Check that there is one intensity per event along the last axis.
+
+    A function that does not depend on the data returns fewer values, so that a
+    reduction over the last axis would count the wrong number of events.
+
+    >>> _validate_event_axis(np.ones((2, 5)), n_events=5)
+    >>> _validate_event_axis(np.ones((2, 1)), n_events=5)
+    Traceback (most recent call last):
+        ...
+    ValueError: Expected 5 intensities along the last axis, but got shape (2, 1). Does the function depend on the data?
+    """
+    shape = tuple(np.shape(intensities))
+    if shape[-1:] != (n_events,):
+        msg = (
+            f"Expected {n_events} intensities along the last axis, but got shape"
+            f" {shape}. Does the function depend on the data?"
+        )
+        raise ValueError(msg)

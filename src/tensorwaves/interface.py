@@ -65,9 +65,10 @@ one call through `broadcasting
 a `.DataSample`. This can be used to propagate fit uncertainties by evaluating over e.g.
 bootstrapped parameter samples.
 
-A single call avoids the overhead of a Python loop, which mainly helps for small data
-samples. Memory use scales with the number of parameter points times the number of
-events, so split large sets of parameter points into chunks.
+A single call avoids the overhead of a Python loop. This helps most on a GPU, or on a
+CPU with small data samples. Memory use scales with the number of parameter points times
+the number of events, so split sets of parameter points that do not fit in memory. On a
+CPU, smaller chunks can also be faster for large data samples.
 """
 
 
@@ -154,7 +155,10 @@ class Estimator(Function[Mapping[str, ParameterType], float | FloatArray]):
     def gradient(
         self, parameters: Mapping[str, ParameterValue], /
     ) -> dict[str, ParameterValue]:
-        """Calculate gradient for given parameter mapping."""
+        """Calculate gradient for given parameter mapping.
+
+        In contrast to :meth:`__call__`, parameter values have to be scalars.
+        """
 
 
 _PARAMETER_DICT_VALIDATOR = attrs.validators.deep_mapping(

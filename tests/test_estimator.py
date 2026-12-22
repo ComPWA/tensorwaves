@@ -611,6 +611,19 @@ def describe_UnbinnedNLL():
         with pytest.raises(ValueError, match="Expected 7 intensities"):
             estimator({"a": value})
 
+    def it_rejects_array_valued_parameters_in_the_gradient():
+        pytest.importorskip("jax")
+        x, a, b = sp.symbols("x a b")
+        function = create_parametrized_function(a * x + b, {a: 1.0, b: 0.5}, "jax")
+        sample = {"x": np.ones(7)}
+        parameters = {"a": np.array([1.0, 2.0]), "b": 0.5}
+        for estimator in (
+            UnbinnedNLL(function, sample, sample),
+            ChiSquared(function, sample, np.ones(7)),
+        ):
+            with pytest.raises(ValueError, match=r"scalar parameter values.* for a$"):
+                estimator.gradient(parameters)  # ty:ignore[invalid-argument-type]
+
     def it_matches_jax_vmap_for_batched_evaluation():
         jax = pytest.importorskip("jax")
         x, mu, sigma = sp.symbols("x mu sigma")
