@@ -12,6 +12,7 @@ from tensorwaves.optimizer.minuit import Minuit2
 from tensorwaves.optimizer.scipy import ScipyMinimizer
 
 if TYPE_CHECKING:
+    from tensorwaves.estimator import EstimatorBackend
     from tensorwaves.interface import Array, DataSample, Function
 
 
@@ -115,7 +116,7 @@ def test_data(backend, benchmark, size):
 @pytest.mark.parametrize("optimizer_type", [Minuit2, ScipyMinimizer])
 @pytest.mark.parametrize("size", [1_000])
 def test_fit(
-    backend: str,
+    backend: EstimatorBackend,
     benchmark,
     optimizer_type: type[Minuit2 | ScipyMinimizer],
     size: int,

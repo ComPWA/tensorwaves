@@ -42,7 +42,7 @@ class UniformRNG(RealNumberGenerator):
 
     def __call__(
         self, size: int, min_value: float = 0.0, max_value: float = 1.0
-    ) -> np.ndarray:
+    ) -> Array:
         return self.__implementation(size, min_value, max_value)
 
     @property
@@ -74,7 +74,7 @@ class JAXUniformRNG(RealNumberGenerator):
 
     def __call__(
         self, size: int, min_value: float = 0.0, max_value: float = 1.0
-    ) -> np.ndarray:
+    ) -> Array:
         import jax  # ruff:ignore[import-outside-top-level]
 
         self.key, call_key = jax.random.split(self.key)

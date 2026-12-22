@@ -38,6 +38,41 @@ def configure(
         )
 
 
+def _validate_precision(name: str, precision: object) -> None:
+    if precision is not None and precision not in get_args(Precision):
+        msg = f"{name} must be 'float32', 'float64', or None"
+        raise ValueError(msg)
+
+
+def initialize(backend: Literal["jax", "tensorflow"]) -> None:
+    """Import a backend and apply the precision that TensorWaves uses for it.
+
+    TensorWaves does this automatically when it first creates a function or estimator
+    for a backend, but not when it only generates random numbers. Call this function
+    before using a backend directly, for instance to create arrays or to inspect its
+    precision, if TensorWaves may not have initialized it yet.
+
+    Only the first initialization of each backend has an effect. It overrides a
+    precision that was set through the backend itself, such as with
+    ``jax.config.update()``. Use `configure` to select a different precision.
+    """
+    from tensorwaves.function._backend import raise_missing_module_error  # ruff:ignore[import-outside-top-level]
+
+    if backend == "jax":
+        try:
+            _initialize_jax()
+        except ImportError:
+            raise_missing_module_error("jax", extras_require="jax")
+    elif backend == "tensorflow":
+        try:
+            _initialize_tensorflow()
+        except ImportError:
+            raise_missing_module_error("tensorflow", extras_require="tf")
+    else:
+        msg = f"backend must be 'jax' or 'tensorflow', not {backend!r}"
+        raise ValueError(msg)
+
+
 def _configure_imported_module(
     module_name: str,
     set_precision: Callable[[ModuleType, Precision], None],
@@ -95,12 +130,6 @@ def _set_tensorflow_precision(tensorflow: ModuleType, precision: Precision) -> N
 
 def _tensorflow_precision() -> Precision:
     return _tensorflow_config.precision or "float64"
-
-
-def _validate_precision(name: str, precision: object) -> None:
-    if precision is not None and precision not in get_args(Precision):
-        msg = f"{name} must be 'float32', 'float64', or None"
-        raise ValueError(msg)
 
 
 @dataclass

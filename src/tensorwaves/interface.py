@@ -39,7 +39,7 @@ class Function(ABC, Generic[InputType, OutputType]):
     """
 
     @abstractmethod
-    def __call__(self, data: InputType) -> OutputType: ...
+    def __call__(self, data: InputType, /) -> OutputType: ...
 
 
 ScalarT = TypeVar("ScalarT", bound=np.generic, default=Any)
@@ -87,6 +87,7 @@ class ParametrizedFunction(Function[InputType, OutputType]):
     def __call__(
         self,
         data: InputType,
+        /,
         parameters: Mapping[str, ParameterType] | None = None,
     ) -> OutputType:
         """Evaluate the function over ``data`` for these parameter values.
@@ -105,7 +106,7 @@ class ParametrizedFunction(Function[InputType, OutputType]):
 
     @abstractmethod
     def with_parameters(
-        self, parameters: Mapping[str, ParameterValue]
+        self, parameters: Mapping[str, ParameterValue], /
     ) -> ParametrizedFunction[InputType, OutputType]:
         """Create a new function with updated default parameter values."""
 
@@ -127,15 +128,17 @@ class Estimator(Function[Mapping[str, ParameterType], float | FloatArray]):
     """
 
     @overload
-    def __call__(self, parameters: Mapping[str, ParameterValue]) -> float: ...
+    def __call__(self, parameters: Mapping[str, ParameterValue], /) -> float: ...
     @overload
-    def __call__(self, parameters: Mapping[str, Array]) -> FloatArray: ...
+    def __call__(self, parameters: Mapping[str, Array], /) -> FloatArray: ...
     @overload
     def __call__(
-        self, parameters: Mapping[str, ParameterType]
+        self, parameters: Mapping[str, ParameterType], /
     ) -> float | FloatArray: ...
     @abstractmethod
-    def __call__(self, parameters: Mapping[str, ParameterType]) -> float | FloatArray:  # ty:ignore[lost-keyword-for-regular-parameter]
+    def __call__(
+        self, parameters: Mapping[str, ParameterType], /
+    ) -> float | FloatArray:
         """Compute estimator value for this combination of parameter values.
 
         Parameter values may be one-dimensional arrays of shape ``(p,)``, in which case
@@ -145,7 +148,7 @@ class Estimator(Function[Mapping[str, ParameterType], float | FloatArray]):
 
     @abstractmethod
     def gradient(
-        self, parameters: Mapping[str, ParameterValue]
+        self, parameters: Mapping[str, ParameterValue], /
     ) -> dict[str, ParameterValue]:
         """Calculate gradient for given parameter mapping."""
 

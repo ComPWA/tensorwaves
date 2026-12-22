@@ -24,8 +24,9 @@ __all__ = [
     "data",
     "estimator",
     "function",
+    "initialize",
     "optimizer",
 ]
 
 from . import data, estimator, function, optimizer
-from .config import configure
+from .config import configure, initialize

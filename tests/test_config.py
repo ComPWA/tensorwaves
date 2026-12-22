@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from tensorwaves import configure
+from tensorwaves import configure, initialize
 from tensorwaves.config import _jax_config, _tensorflow_precision
 
 
@@ -197,3 +197,55 @@ print(hasattr(tf.constant([1, 2]), "astype"))
             configure(**arguments)
         assert _jax_config.precision == jax_precision
         assert _tensorflow_precision() == tensorflow_precision
+
+
+def describe_initialize():
+    def it_applies_the_jax_precision():
+        environment = os.environ.copy()
+        environment["JAX_ENABLE_X64"] = "false"
+        code = """
+import jax.numpy as jnp
+from tensorwaves import initialize
+initialize("jax")
+print(jnp.asarray([1.0]).dtype.name)
+"""
+        assert _run(code, env=environment) == "float32"
+
+    @pytest.mark.tensorflow
+    def it_applies_the_tensorflow_precision():
+        code = """
+import tensorflow as tf
+from tensorwaves import configure, initialize
+configure(tensorflow_precision="float32")
+initialize("tensorflow")
+print(tf.experimental.numpy.asarray([1.0]).dtype.name)
+"""
+        assert _run(code) == "float32"
+
+    def it_overrides_a_precision_set_through_jax():
+        code = """
+import jax
+from tensorwaves import initialize
+jax.config.update("jax_enable_x64", False)
+initialize("jax")
+print(jax.config.x64_enabled)
+"""
+        environment = os.environ.copy()
+        environment.pop("JAX_ENABLE_X64", None)
+        assert _run(code, env=environment) == "True"
+
+    @pytest.mark.parametrize(
+        argnames=("backend", "extra"),
+        argvalues=[("jax", "jax"), ("tensorflow", "tf")],
+    )
+    def it_suggests_the_extra_if_the_backend_is_missing(
+        backend: Any, extra: str, monkeypatch: pytest.MonkeyPatch
+    ):
+        monkeypatch.setitem(sys.modules, backend, None)
+        with pytest.raises(ImportError, match=rf"pip install tensorwaves\[{extra}\]"):
+            initialize(backend)
+
+    def it_rejects_a_backend_without_configurable_precision():
+        backend: Any = "numpy"
+        with pytest.raises(ValueError, match="'jax' or 'tensorflow', not 'numpy'"):
+            initialize(backend)

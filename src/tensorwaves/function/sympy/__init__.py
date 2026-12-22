@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 from tqdm.auto import tqdm
 
-from tensorwaves.config import _initialize_jax, _initialize_tensorflow
+from tensorwaves.config import _initialize_tensorflow, initialize
 from tensorwaves.function import ParametrizedBackendFunction, PositionalArgumentFunction
 from tensorwaves.function._backend import (
     get_backend_modules,
@@ -249,7 +249,7 @@ def lambdify(  # ruff:ignore[complex-structure, too-many-return-statements]
     """
 
     def jax_lambdify() -> Callable:
-        _initialize_jax()
+        initialize("jax")
         from ._printer import JaxPrinter
 
         return _sympy_lambdify(
@@ -406,6 +406,8 @@ def _collect_constant_sub_expressions(
         if isinstance(expression, sp.Atom):
             return
         if _get_free_symbols(expression) & free_symbol_set:
+            if isinstance(expression, sp.Indexed):
+                return  # its IndexedBase is not a sub-expression
             for expr in expression.args:
                 yield from iterate_constant_sub_expressions(expr)
             return
@@ -512,6 +514,11 @@ def prepare_caching(
 
         :ref:`usage/caching:Extract constant sub-expressions`
     """
+    expression = _substitute_matrix_elements(expression)
+    parameters = {
+        _substitute_matrix_elements(par): value for par, value in parameters.items()
+    }
+    free_parameters = {_substitute_matrix_elements(par) for par in free_parameters}
     free_parameter_values = {}
     fixed_parameter_values = {}
     for par, value in parameters.items():
@@ -524,14 +531,13 @@ def prepare_caching(
     cache_expression, sub_expressions = extract_constant_sub_expressions(
         expression, free_parameters, fix_order
     )
-    transformer_expressions = {}
-    undefined_variables: set[sp.Basic] = set()
-    variables = _get_free_symbols(expression) - set(parameters)
-    for symbol, sub_expr in sub_expressions.items():
-        transformer_expressions[symbol] = sub_expr
-        undefined_variables.update(variables - _get_free_symbols(sub_expr))
-    for symbol in undefined_variables:
-        transformer_expressions[symbol] = symbol  # ruff:ignore[manual-dict-comprehension]
+    remaining_variables = (
+        _get_free_symbols(cache_expression) - set(sub_expressions) - set(parameters)
+    )
+    transformer_expressions = {
+        **sub_expressions,
+        **{symbol: symbol for symbol in sorted(remaining_variables, key=str)},
+    }
     return cache_expression, transformer_expressions  # ty:ignore[invalid-explicit-return]
 
 

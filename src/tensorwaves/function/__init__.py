@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import inspect
-from typing import TYPE_CHECKING, Protocol, runtime_checkable
+from typing import TYPE_CHECKING
 
 import attrs
 from attrs import field, frozen
@@ -19,39 +19,6 @@ from tensorwaves.interface import (
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Hashable, Iterable, Mapping
-
-
-@runtime_checkable
-class BackendFunction(Protocol):
-    """A function object that exposes its backend-native kernel.
-
-    Classes like `PositionalArgumentFunction` and `ParametrizedBackendFunction` wrap a
-    pure function that takes positional argument arrays. This protocol gives access to
-    that kernel and the backend it was compiled for, so that backend-native
-    transformations (such as ``jax.jit``, ``jax.grad``, or ``jax.vmap``) can be applied
-    to it and estimators can determine which computational backend to use.
-
-    >>> import sympy as sp
-    >>> from tensorwaves.function.sympy import create_function
-    >>> x, y = sp.symbols("x y")
-    >>> func = create_function(x**2 + y**2, backend="jax")
-    >>> func.backend
-    'jax'
-    >>> func.argument_order
-    ('x', 'y')
-    """
-
-    @property
-    def function(self) -> Callable[..., Array]:
-        """Backend-native function that takes positional arguments only."""
-
-    @property
-    def argument_order(self) -> tuple[str, ...]:
-        """Name of each positional argument, with data variables before parameters."""
-
-    @property
-    def backend(self) -> str | None:
-        """Name of the computational backend, if known."""
 
 
 def _all_str(
@@ -124,7 +91,7 @@ class PositionalArgumentFunction(Function[DataSample, Array]):
     backend: str | None = None
     """Name of the computational backend that :attr:`function` was compiled for."""
 
-    def __call__(self, data: DataSample) -> Array:
+    def __call__(self, data: DataSample, /) -> Array:
         args = [data[var_name] for var_name in self.argument_order]
         return self.function(*args)
 
@@ -159,10 +126,18 @@ class ParametrizedBackendFunction(ParametrizedFunction[DataSample, Array]):
         self.__function = PositionalArgumentFunction(function, argument_order, backend)
         self.__parameters = dict(parameters)
         self._compilation_cache: dict[Hashable, Callable] = {}
+        """JIT-compiled estimator gradients for this function.
+
+        Filled by the `.estimator` module and shared with functions created through
+        :meth:`with_parameters`, so that new estimators do not trigger a recompilation.
+        Stored per instance, so that the garbage collector can release the compiled code
+        once these functions are no longer in use.
+        """
 
     def __call__(
         self,
         data: DataSample,
+        /,
         parameters: Mapping[str, ParameterType] | None = None,
     ) -> Array:
         extended_data: dict = {**data, **self.__parameters}
@@ -188,7 +163,7 @@ class ParametrizedBackendFunction(ParametrizedFunction[DataSample, Array]):
         return dict(self.__parameters)
 
     def with_parameters(
-        self, parameters: Mapping[str, ParameterValue]
+        self, parameters: Mapping[str, ParameterValue], /
     ) -> ParametrizedBackendFunction:
         self.__validate_parameters(parameters)
         new_function = ParametrizedBackendFunction(

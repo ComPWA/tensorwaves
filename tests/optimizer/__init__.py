@@ -67,14 +67,16 @@ class Polynomial1DMinimaEstimator(Estimator):
         self.__polynomial = polynomial
 
     @overload
-    def __call__(self, parameters: Mapping[str, ParameterValue]) -> float: ...
+    def __call__(self, parameters: Mapping[str, ParameterValue], /) -> float: ...
     @overload
-    def __call__(self, parameters: Mapping[str, Array]) -> FloatArray: ...
+    def __call__(self, parameters: Mapping[str, Array], /) -> FloatArray: ...
     @overload
     def __call__(
-        self, parameters: Mapping[str, ParameterType]
+        self, parameters: Mapping[str, ParameterType], /
     ) -> float | FloatArray: ...
-    def __call__(self, parameters: Mapping[str, ParameterType]) -> float | FloatArray:
+    def __call__(
+        self, parameters: Mapping[str, ParameterType], /
+    ) -> float | FloatArray:
         x = parameters["x"]
         return self.__polynomial(x)
 
@@ -89,14 +91,16 @@ class Polynomial2DMinimaEstimator(Estimator):
         self.__polynomial = polynomial
 
     @overload
-    def __call__(self, parameters: Mapping[str, ParameterValue]) -> float: ...
+    def __call__(self, parameters: Mapping[str, ParameterValue], /) -> float: ...
     @overload
-    def __call__(self, parameters: Mapping[str, Array]) -> FloatArray: ...
+    def __call__(self, parameters: Mapping[str, Array], /) -> FloatArray: ...
     @overload
     def __call__(
-        self, parameters: Mapping[str, ParameterType]
+        self, parameters: Mapping[str, ParameterType], /
     ) -> float | FloatArray: ...
-    def __call__(self, parameters: Mapping[str, ParameterType]) -> float | FloatArray:
+    def __call__(
+        self, parameters: Mapping[str, ParameterType], /
+    ) -> float | FloatArray:
         x = parameters["x"]
         y = parameters["y"]
         return self.__polynomial(x, y)

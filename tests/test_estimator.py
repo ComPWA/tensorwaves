@@ -1,3 +1,4 @@
+# cspell:ignore vmap vmapped
 from __future__ import annotations
 
 import gc
@@ -11,13 +12,21 @@ import sympy as sp
 
 from tensorwaves.data import NumpyDomainGenerator, NumpyUniformRNG
 from tensorwaves.data.transform import SympyDataTransformer
-from tensorwaves.estimator import ChiSquared, UnbinnedNLL, create_cached_function
+from tensorwaves.estimator import (
+    ChiSquared,
+    UnbinnedNLL,
+    create_cached_function,
+    gradient_creator,
+)
 from tensorwaves.function import ParametrizedBackendFunction, PositionalArgumentFunction
 from tensorwaves.function.sympy import create_parametrized_function
 from tensorwaves.interface import ParametrizedFunction
 from tensorwaves.optimizer.minuit import Minuit2
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from tensorwaves.estimator import EstimatorBackend
     from tensorwaves.interface import DataSample, ParameterValue
 
 NUMPY_RNG = np.random.default_rng(12345)
@@ -92,7 +101,7 @@ def describe_ChiSquared():
     y_data = np.array([0, 1, 2])
 
     @pytest.mark.parametrize("backend", ["jax", "numpy", "tensorflow"])
-    def it_sums_the_squared_residuals(backend: str, linear_function):
+    def it_sums_the_squared_residuals(backend: EstimatorBackend, linear_function):
         estimator = ChiSquared(linear_function, x_data, y_data, backend=backend)
         assert estimator({}) == 0
         assert estimator({"b": 2}) == 5.0
@@ -102,7 +111,9 @@ def describe_ChiSquared():
         )
 
     @pytest.mark.parametrize("backend", ["jax", "numpy", "tensorflow"])
-    def it_scales_the_residuals_with_the_weights(backend: str, linear_function):
+    def it_scales_the_residuals_with_the_weights(
+        backend: EstimatorBackend, linear_function
+    ):
         estimator = ChiSquared(
             linear_function,
             x_data,
@@ -211,6 +222,42 @@ def describe_ChiSquared():
         with pytest.raises(ValueError, match="do not exist in function arguments"):
             estimator.gradient({"c": 1.0})
 
+    @pytest.mark.parametrize("backend", ["jax", "numpy"])
+    @pytest.mark.parametrize("to_complex", [complex, np.complex64, np.array])
+    def it_preserves_complex_parameter_values(backend: str, to_complex: Callable):
+        x, a = sp.symbols("x a")
+        function = create_parametrized_function(
+            sp.Abs(a * x) ** 2, {a: 1.0}, backend=backend
+        )
+        estimator = ChiSquared(function, {"x": np.ones(3)}, np.zeros(3))
+        assert estimator({"a": to_complex(1 + 2j)}) == pytest.approx(3 * 5**2)
+
+    @pytest.mark.parametrize("backend", ["jax", "numpy"])
+    def it_ignores_unused_data_columns(backend: str):
+        x, a = sp.symbols("x a")
+        function = create_parametrized_function(a * x, {a: 1.0}, backend=backend)
+        domain = {
+            "x": np.ones(3),
+            "label": np.array(["a", "b", "c"]),
+        }
+        estimator = ChiSquared(function, domain, np.zeros(3))
+        assert estimator({"a": 2.0}) == pytest.approx(12)
+        if backend == "jax":
+            assert estimator.gradient({"a": 2.0}) == pytest.approx({"a": 12})
+
+    def it_supports_jax_transformations():
+        import jax
+
+        x, a = sp.symbols("x a")
+        function = create_parametrized_function(a * x, {a: 1.0}, backend="jax")
+        estimator = ChiSquared(function, {"x": np.ones(3)}, np.zeros(3))
+        parameters = {"a": 2.0}
+        assert jax.jit(estimator)(parameters) == pytest.approx(12)
+        assert jax.hessian(estimator)(parameters)["a"]["a"] == pytest.approx(6)
+        gradient = gradient_creator(estimator, backend="jax")(parameters)
+        assert gradient == pytest.approx({"a": 12})
+        assert estimator.gradient(parameters) == pytest.approx({"a": 12})
+
     def it_computes_the_gradient_of_an_unhashable_function():
         class UnhashableFunction(ParametrizedFunction):
             def __eq__(self, other: object) -> bool:
@@ -313,6 +360,74 @@ def describe_create_cached_function():
         cached_intensities = cached_function(cached_domain)
         np.testing.assert_allclose(intensities, cached_intensities)
 
+    def it_accepts_matrix_elements_as_variables(backend: str):
+        a = sp.Symbol("a")
+        M = sp.MatrixSymbol("M", 2, 2)  # ruff:ignore[non-lowercase-variable-in-function]
+        expression = a * M[0, 0] + sp.exp(M[1, 1])
+        parameters: dict[sp.Basic, ParameterValue] = {a: 1.5}
+        cached_function, cache_transformer = create_cached_function(
+            expression, parameters, backend, free_parameters={a}
+        )
+        function = create_parametrized_function(expression, parameters, backend)
+        domain = {"M[0, 0]": np.linspace(-1, +1, num=5), "M[1, 1]": np.ones(5)}
+        np.testing.assert_allclose(
+            cached_function(cache_transformer(domain)), function(domain)
+        )
+
+    def it_accepts_matrix_elements_as_parameters(backend: str):
+        x = sp.Symbol("x")
+        M = sp.MatrixSymbol("M", 2, 2)  # ruff:ignore[non-lowercase-variable-in-function]
+        expression = M[0, 0] * sp.exp(x) + M[1, 1] * sp.cos(x) ** 2
+        parameters: dict[sp.Basic, ParameterValue] = {M[0, 0]: 1.5, M[1, 1]: -0.7}
+        cached_function, cache_transformer = create_cached_function(
+            expression, parameters, backend, free_parameters={M[0, 0]}
+        )
+        assert set(cached_function.parameters) == {"M[0, 0]"}
+        function = create_parametrized_function(expression, parameters, backend)
+        domain = {"x": np.linspace(-1, +1, num=5)}
+        np.testing.assert_allclose(
+            cached_function(cache_transformer(domain)), function(domain)
+        )
+        new_parameters = {"M[0, 0]": 2.5}
+        np.testing.assert_allclose(
+            cached_function(cache_transformer(domain), new_parameters),
+            function(domain, new_parameters),
+        )
+
+    def it_accepts_indexed_parameters(backend: str):
+        x = sp.Symbol("x")
+        p = sp.IndexedBase("p")
+        expression = p[0] * sp.exp(x) + p[1] * sp.cos(x) ** 2
+        parameters = {p[0]: 1.5, p[1]: -0.7}
+        cached_function, cache_transformer = create_cached_function(
+            expression, parameters, backend, free_parameters={p[0]}
+        )
+        assert set(cached_function.parameters) == {"p[0]"}
+        function = create_parametrized_function(expression, parameters, backend)
+        domain = {"x": np.linspace(-1, +1, num=5)}
+        np.testing.assert_allclose(
+            cached_function(cache_transformer(domain)), function(domain)
+        )
+
+    @pytest.mark.parametrize(
+        "parameter",
+        [sp.IndexedBase("p")[0], sp.MatrixSymbol("M", 2, 2)[0, 0]],
+        ids=str,
+    )
+    def it_broadcasts_array_valued_parameters(backend: str, parameter: sp.Basic):
+        x = sp.Symbol("x")
+        expression = parameter * sp.exp(x) + sp.cos(x) ** 2
+        cached_function, cache_transformer = create_cached_function(
+            expression, {parameter: 1.5}, backend, free_parameters={parameter}
+        )
+        domain = cache_transformer({"x": np.linspace(-1, +1, num=5)})
+        estimator = ChiSquared(cached_function, domain, observed_values=np.ones(5))
+        name = str(parameter)
+        values = np.array([0.5, 1.5, 2.5])
+        np.testing.assert_allclose(
+            estimator({name: values}), [estimator({name: value}) for value in values]
+        )
+
 
 def describe_UnbinnedNLL():
     def it_computes_the_weighted_likelihood_and_its_gradient():
@@ -341,6 +456,17 @@ def describe_UnbinnedNLL():
         assert gradient["b"] == pytest.approx(
             (expected_nll(1.0, 0.5 + step) - expected_nll(1.0, 0.5 - step)) / (2 * step)
         )
+
+    @pytest.mark.parametrize("backend", ["jax", "numpy"])
+    def it_ignores_unused_data_columns(backend: str):
+        x, a = sp.symbols("x a")
+        function = create_parametrized_function(a * x, {a: 1.0}, backend=backend)
+        data = {"x": np.ones(3), "label": np.array(["a", "b", "c"])}
+        phsp = {**data, "weights": np.full(3, fill_value=2.0)}
+        estimator = UnbinnedNLL(function, data, phsp)
+        assert estimator({"a": 3.0}) == pytest.approx(3 * np.log(2))
+        if backend == "jax":
+            assert estimator.gradient({"a": 3.0}) == pytest.approx({"a": 0}, abs=1e-6)
 
     def it_does_not_modify_the_phase_space_sample():
         function = ParametrizedBackendFunction(

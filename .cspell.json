@@ -207,7 +207,6 @@
   "version": "0.2",
   "words": [
     "analyticity",
-    "argnums",
     "backends",
     "blatt",
     "bottomness",
@@ -262,8 +261,6 @@
     "unbinned",
     "vectorize",
     "venv",
-    "vmap",
-    "vmapped",
     "weisskopf",
     "wirtinger",
     "xcode",
