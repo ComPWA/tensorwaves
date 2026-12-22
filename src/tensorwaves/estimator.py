@@ -3,8 +3,6 @@
 All estimators have to implement the `.Estimator` interface.
 """
 
-# cspell:ignore complexfloating
-
 from __future__ import annotations
 
 from functools import cache
@@ -129,7 +127,10 @@ def _coerce_scalar(value: ParameterValue) -> ParameterValue:
     >>> _coerce_scalar(np.complex64(1 + 2j))
     (1+2j)
     """
-    if isinstance(value, (complex, np.complexfloating)):
+    if isinstance(
+        value,
+        (complex, np.complexfloating),  # cspell:ignore complexfloating
+    ):
         return complex(value)
     if isinstance(value, (int, float, np.integer, np.floating)):
         return float(value)
