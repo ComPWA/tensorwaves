@@ -38,6 +38,12 @@ def configure(
         )
 
 
+def _validate_precision(name: str, precision: object) -> None:
+    if precision is not None and precision not in get_args(Precision):
+        msg = f"{name} must be 'float32', 'float64', or None"
+        raise ValueError(msg)
+
+
 def initialize(backend: Literal["jax", "tensorflow"]) -> None:
     """Import a backend and apply the precision that TensorWaves uses for it.
 
@@ -124,12 +130,6 @@ def _set_tensorflow_precision(tensorflow: ModuleType, precision: Precision) -> N
 
 def _tensorflow_precision() -> Precision:
     return _tensorflow_config.precision or "float64"
-
-
-def _validate_precision(name: str, precision: object) -> None:
-    if precision is not None and precision not in get_args(Precision):
-        msg = f"{name} must be 'float32', 'float64', or None"
-        raise ValueError(msg)
 
 
 @dataclass
