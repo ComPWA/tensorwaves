@@ -157,7 +157,7 @@ class Estimator(Function[Mapping[str, ParameterType], float | FloatArray]):
     ) -> dict[str, ParameterValue]:
         """Calculate gradient for given parameter mapping.
 
-        In contrast to :meth:`__call__`, parameter values have to be scalars.
+        In contrast to :meth:`.Estimator.__call__`, parameter values have to be scalars.
         """
 
 
