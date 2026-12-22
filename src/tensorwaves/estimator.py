@@ -12,9 +12,9 @@ from typing import TYPE_CHECKING, Literal, get_args
 
 import numpy as np
 
-from tensorwaves.config import _initialize_jax
+from tensorwaves.config import initialize
 from tensorwaves.data.transform import SympyDataTransformer
-from tensorwaves.function._backend import find_function, raise_missing_module_error
+from tensorwaves.function._backend import find_function, jit_compile
 from tensorwaves.function.sympy import create_parametrized_function, prepare_caching
 from tensorwaves.interface import (
     DataSample,
@@ -136,13 +136,6 @@ def _coerce_scalar(value: ParameterValue) -> ParameterValue:
     return value
 
 
-def _import_jax():  # ruff: ignore[missing-return-annotation-for-private-function]
-    try:
-        return _initialize_jax()
-    except ImportError:  # pragma: no cover
-        raise_missing_module_error("jax", extras_require="jax")
-
-
 def _conjugate_complex_gradient(
     gradient: Mapping[str, ParameterValue], /
 ) -> dict[str, ParameterValue]:
@@ -165,7 +158,9 @@ def gradient_creator(
     """
     backend = _determine_backend(function, backend)
     if backend == "jax":
-        jax = _import_jax()
+        initialize("jax")
+        import jax  # ruff:ignore[import-outside-top-level]
+
         gradient = jax.grad(function)
 
         def conjugated_gradient(
@@ -186,8 +181,7 @@ def gradient_creator(
 
 def _jit_compile(function: Callable, backend: EstimatorBackend) -> Callable:
     if backend == "jax":
-        jax = _import_jax()
-        return jax.jit(function)
+        return jit_compile(backend)(function)
     return function
 
 
@@ -245,8 +239,8 @@ def _convert_arrays_to_backend(
     evaluation.
     """
     if backend == "jax":
-        jax = _import_jax()
-        return {key: jax.numpy.asarray(array) for key, array in data.items()}
+        asarray = find_function("asarray", backend)
+        return {key: asarray(array) for key, array in data.items()}
     return data
 
 
@@ -297,7 +291,9 @@ def _create_gradient(
             all_parameters = {**default_parameters, **parameters}
             return core(lambda data: function(data, all_parameters), *data_args)
 
-        jax = _import_jax()
+        initialize("jax")
+        import jax  # ruff:ignore[import-outside-top-level]
+
         compilation_cache[create_core] = jax.jit(jax.grad(estimator))
     compiled_gradient = compilation_cache[create_core]
 
