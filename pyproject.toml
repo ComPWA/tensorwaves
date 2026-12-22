@@ -172,7 +172,6 @@ omit = [
     "examples/**/*.py",
     "tests/**/*.py",
 ]
-patch = ["subprocess"]
 source = ["src"]
 
 [tool.docstrfmt]
