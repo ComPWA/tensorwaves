@@ -122,6 +122,11 @@ def describe_ChiSquared():
         )
         assert estimator({"a": 0, "b": 2}) == 2.5
 
+    def it_broadcasts_array_valued_parameters(linear_function):
+        estimator = ChiSquared(linear_function, x_data, y_data)
+        b_values = np.array([1.0, 2.0])
+        np.testing.assert_allclose(estimator({"b": b_values}), [0.0, 5.0])
+
     def it_traces_the_jax_function_only_once():
         import jax
 
@@ -403,6 +408,25 @@ def describe_create_cached_function():
             cached_function(cache_transformer(domain)), function(domain)
         )
 
+    @pytest.mark.parametrize(
+        "parameter",
+        [sp.IndexedBase("p")[0], sp.MatrixSymbol("M", 2, 2)[0, 0]],
+        ids=str,
+    )
+    def it_broadcasts_array_valued_parameters(backend: str, parameter: sp.Basic):
+        x = sp.Symbol("x")
+        expression = parameter * sp.exp(x) + sp.cos(x) ** 2
+        cached_function, cache_transformer = create_cached_function(
+            expression, {parameter: 1.5}, backend, free_parameters={parameter}
+        )
+        domain = cache_transformer({"x": np.linspace(-1, +1, num=5)})
+        estimator = ChiSquared(cached_function, domain, observed_values=np.ones(5))
+        name = str(parameter)
+        values = np.array([0.5, 1.5, 2.5])
+        np.testing.assert_allclose(
+            estimator({name: values}), [estimator({name: value}) for value in values]
+        )
+
 
 def describe_UnbinnedNLL():
     def it_computes_the_weighted_likelihood_and_its_gradient():
@@ -556,3 +580,85 @@ def describe_UnbinnedNLL():
             assert isinstance(par_error, float)
             assert abs(par_values[par_name] - par_value) < 4.0 * par_error
             assert par_value == pytest.approx(par_values[par_name], rel=0.1)
+
+    @pytest.mark.parametrize("backend", ["jax", "numba", "numpy", "tensorflow"])
+    def it_broadcasts_array_valued_parameters(backend: str):
+        x, mu, sigma = sp.symbols("x mu sigma")
+        function = create_parametrized_function(
+            expression=sp.exp(-(((x - mu) / sigma) ** 2) / 2),
+            parameters={mu: 0.5, sigma: 0.1},
+            backend=backend,
+        )
+        rng = np.random.default_rng(seed=0)
+        data = {"x": rng.normal(0.5, 0.1, size=2_000)}
+        phsp = {"x": rng.uniform(-2.0, 5.0, size=5_000)}
+        estimator = UnbinnedNLL(function, data, phsp, phsp_volume=7.0)
+        mu_values = np.array([0.4, 0.5, 0.6])
+        batched_output = estimator({"mu": mu_values})
+        scalar_outputs = [estimator({"mu": value}) for value in mu_values]
+        assert batched_output.shape == mu_values.shape
+        np.testing.assert_allclose(batched_output, scalar_outputs, rtol=1e-8)
+
+    @pytest.mark.parametrize("backend", ["jax", "numba", "numpy", "tensorflow"])
+    def it_broadcasts_parameter_arrays_against_each_other(backend: str):
+        x, mu, sigma = sp.symbols("x mu sigma")
+        function = create_parametrized_function(
+            expression=sp.exp(-(((x - mu) / sigma) ** 2) / 2),
+            parameters={mu: 0.5, sigma: 0.1},
+            backend=backend,
+        )
+        rng = np.random.default_rng(seed=0)
+        data = {"x": rng.normal(0.5, 0.1, size=200)}
+        phsp = {"x": rng.uniform(-2.0, 5.0, size=500), "weights": rng.uniform(size=500)}
+        estimator = UnbinnedNLL(function, data, phsp, phsp_volume=7.0)
+        mu_values = np.array([0.4, 0.5, 0.6])
+        sigma_values = np.array([0.1, 0.2])
+        grid = estimator({"mu": mu_values[:, None], "sigma": sigma_values[None, :]})
+        expected = [
+            [estimator({"mu": mu, "sigma": sigma}) for sigma in sigma_values]
+            for mu in mu_values
+        ]
+        assert grid.shape == (3, 2)
+        np.testing.assert_allclose(grid, expected, rtol=1e-8)
+
+    @pytest.mark.parametrize("backend", ["jax", "numba", "numpy", "tensorflow"])
+    @pytest.mark.parametrize(
+        "value", [2.0, np.array([1.0, 2.0])], ids=["scalar", "array"]
+    )
+    def it_rejects_a_function_that_does_not_depend_on_the_data(backend: str, value):
+        a, b = sp.symbols("a b")
+        function = create_parametrized_function(a + b, {a: 1.0, b: 0.5}, backend)
+        estimator = UnbinnedNLL(function, {"x": np.ones(7)}, {"x": np.ones(50)})
+        with pytest.raises(ValueError, match="Expected 7 intensities"):
+            estimator({"a": value})
+
+    def it_rejects_array_valued_parameters_in_the_gradient():
+        pytest.importorskip("jax")
+        x, a, b = sp.symbols("x a b")
+        function = create_parametrized_function(a * x + b, {a: 1.0, b: 0.5}, "jax")
+        sample = {"x": np.ones(7)}
+        parameters = {"a": np.array([1.0, 2.0]), "b": 0.5}
+        for estimator in (
+            UnbinnedNLL(function, sample, sample),
+            ChiSquared(function, sample, np.ones(7)),
+        ):
+            with pytest.raises(ValueError, match=r"scalar parameter values.* for a$"):
+                estimator.gradient(parameters)  # ty:ignore[invalid-argument-type]
+
+    def it_matches_jax_vmap_for_batched_evaluation():
+        # cspell:ignore vmap vmapped
+        jax = pytest.importorskip("jax")
+        x, mu, sigma = sp.symbols("x mu sigma")
+        function = create_parametrized_function(
+            expression=sp.exp(-(((x - mu) / sigma) ** 2) / 2),
+            parameters={mu: 0.5, sigma: 0.1},
+            backend="jax",
+        )
+        rng = np.random.default_rng(seed=0)
+        data = {"x": rng.normal(0.5, 0.1, size=2_000)}
+        phsp = {"x": rng.uniform(-2.0, 5.0, size=5_000)}
+        estimator = UnbinnedNLL(function, data, phsp, phsp_volume=7.0)
+        mu_values = np.array([0.4, 0.5, 0.6])
+        batched_output = estimator({"mu": mu_values})
+        vmapped_output = jax.vmap(lambda value: estimator({"mu": value}))(mu_values)
+        np.testing.assert_allclose(batched_output, vmapped_output, rtol=1e-8)

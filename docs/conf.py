@@ -53,21 +53,22 @@ BINDER_LINK = f"https://mybinder.org/v2/gh/ComPWA/{REPO_NAME}/{BRANCH}?urlpath=l
 add_module_names = False
 api_github_repo = f"{ORGANIZATION}/{REPO_NAME}"
 api_target_substitutions: dict[str, str | tuple[str, str]] = {
-    "DataSample": "tensorwaves.interface.DataSample",
+    "Array": ("obj", "tensorwaves.interface.Array"),
+    "DataSample": ("obj", "tensorwaves.interface.DataSample"),
+    "FloatArray": ("obj", "tensorwaves.interface.FloatArray"),
+    "FunctionInput": ("obj", "tensorwaves.interface.FunctionInput"),
+    "InputType": ("obj", "tensorwaves.interface.InputType"),
+    "np.floating": "numpy.floating",
     "np.ndarray": "numpy.ndarray",
-    "ParameterValue": "tensorwaves.interface.ParameterValue",
+    "OutputType": ("obj", "tensorwaves.interface.OutputType"),
+    "ParameterValue": ("obj", "tensorwaves.interface.ParameterValue"),
     "Path": "pathlib.Path",
     "ProgressColumn": "rich.progress.ProgressColumn",
+    "ScalarT": ("obj", "tensorwaves.interface.ScalarT"),
     "sp.Basic": "sympy.core.basic.Basic",
     "sp.Expr": "sympy.core.expr.Expr",
     "sp.Symbol": "sympy.core.symbol.Symbol",
     "TypeAliasForwardRef": "typing.TypeAlias",
-}
-api_target_types: dict[str, str | tuple[str, str]] = {
-    "tensorwaves.interface.DataSample": "obj",
-    "tensorwaves.interface.InputType": "obj",
-    "tensorwaves.interface.OutputType": "obj",
-    "tensorwaves.interface.ParameterValue": "obj",
 }
 author = ""
 autodoc_default_options = {
@@ -77,9 +78,10 @@ autodoc_default_options = {
 }
 autodoc_member_order = "bysource"
 autodoc_type_aliases = {
+    "Array": "tensorwaves.interface.Array",
     "DataSample": "tensorwaves.interface.DataSample",
-    "InputType": "tensorwaves.interface.InputType",
-    "OutputType": "tensorwaves.interface.OutputType",
+    "FloatArray": "tensorwaves.interface.FloatArray",
+    "FunctionInput": "tensorwaves.interface.FunctionInput",
     "ParameterValue": "tensorwaves.interface.ParameterValue",
 }
 autodoc_typehints_format = "short"
