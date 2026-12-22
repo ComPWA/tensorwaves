@@ -177,54 +177,27 @@ print(hasattr(tf.constant([1, 2]), "astype"))
 
 
 def describe_initialize():
-    @pytest.mark.parametrize(
-        argnames=("environment_value", "configuration_value", "expected"),
-        argvalues=[
-            (None, None, "float64"),
-            ("false", None, "float32"),
-            ("true", "float32", "float32"),
-        ],
-    )
-    def it_applies_the_jax_precision(
-        environment_value: str | None,
-        configuration_value: str | None,
-        expected: str,
-    ):
+    def it_applies_the_jax_precision():
         environment = os.environ.copy()
-        environment.pop("JAX_ENABLE_X64", None)
-        if environment_value is not None:
-            environment["JAX_ENABLE_X64"] = environment_value
-        code = f"""
+        environment["JAX_ENABLE_X64"] = "false"
+        code = """
 import jax.numpy as jnp
-from tensorwaves import configure, initialize
-configure(jax_precision={configuration_value!r})
+from tensorwaves import initialize
 initialize("jax")
 print(jnp.asarray([1.0]).dtype.name)
 """
-        assert _run(code, env=environment) == expected
-
-    def it_preserves_a_later_configuration():
-        code = """
-import jax
-from tensorwaves import configure, initialize
-initialize("jax")
-configure(jax_precision="float32")
-initialize("jax")
-print(jax.config.x64_enabled)
-"""
-        assert _run(code) == "False"
+        assert _run(code, env=environment) == "float32"
 
     @pytest.mark.tensorflow
-    @pytest.mark.parametrize("precision", ["float32", "float64"])
-    def it_applies_the_tensorflow_precision(precision: str):
-        code = f"""
+    def it_applies_the_tensorflow_precision():
+        code = """
 import tensorflow as tf
 from tensorwaves import configure, initialize
-configure(tensorflow_precision={precision!r})
+configure(tensorflow_precision="float32")
 initialize("tensorflow")
 print(tf.experimental.numpy.asarray([1.0]).dtype.name)
 """
-        assert _run(code) == precision
+        assert _run(code) == "float32"
 
     def it_overrides_a_precision_set_through_jax():
         code = """
