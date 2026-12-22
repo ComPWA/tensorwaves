@@ -226,6 +226,29 @@ print(tf.experimental.numpy.asarray([1.0]).dtype.name)
 """
         assert _run(code) == precision
 
+    def it_overrides_a_precision_set_through_jax():
+        code = """
+import jax
+from tensorwaves import initialize
+jax.config.update("jax_enable_x64", False)
+initialize("jax")
+print(jax.config.x64_enabled)
+"""
+        environment = os.environ.copy()
+        environment.pop("JAX_ENABLE_X64", None)
+        assert _run(code, env=environment) == "True"
+
+    @pytest.mark.parametrize(
+        argnames=("backend", "extra"),
+        argvalues=[("jax", "jax"), ("tensorflow", "tf")],
+    )
+    def it_suggests_the_extra_if_the_backend_is_missing(
+        backend: Any, extra: str, monkeypatch: pytest.MonkeyPatch
+    ):
+        monkeypatch.setitem(sys.modules, backend, None)
+        with pytest.raises(ImportError, match=rf"pip install tensorwaves\[{extra}\]"):
+            initialize(backend)
+
     def it_rejects_a_backend_without_configurable_precision():
         backend: Any = "numpy"
         with pytest.raises(ValueError, match="'jax' or 'tensorflow', not 'numpy'"):

@@ -86,6 +86,8 @@ tensorwaves.initialize("jax")
 jnp.array([1.0]).dtype  # float64
 ```
 
+The first initialization overrides a precision that you set through the backend itself, such as with `jax.config.update("jax_enable_x64", False)`. Use {func}`tensorwaves.configure` to select the precision instead.
+
 :::::{container} full-width
 
 ::::{dropdown} **GPU support**
