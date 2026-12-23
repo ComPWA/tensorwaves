@@ -3,22 +3,22 @@ revision = 5
 requires-python = ">=3.11"
 resolution-markers = [
     "python_full_version >= '3.15' and sys_platform == 'win32'",
-    "python_full_version == '3.14.*' and sys_platform == 'win32'",
     "python_full_version >= '3.15' and sys_platform == 'emscripten'",
-    "python_full_version == '3.14.*' and sys_platform == 'emscripten'",
     "python_full_version >= '3.15' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version == '3.14.*' and sys_platform == 'win32'",
+    "python_full_version == '3.14.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.14.*' and sys_platform != 'emscripten' and sys_platform != 'win32'",
     "python_full_version == '3.13.*' and sys_platform == 'win32'",
-    "python_full_version == '3.12.*' and sys_platform == 'win32'",
     "python_full_version == '3.13.*' and sys_platform == 'emscripten'",
-    "python_full_version == '3.12.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.13.*' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version == '3.12.*' and sys_platform == 'win32'",
+    "python_full_version == '3.12.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.12.*' and sys_platform != 'emscripten' and sys_platform != 'win32'",
     "python_full_version >= '3.11.5' and python_full_version < '3.12' and sys_platform == 'win32'",
-    "python_full_version < '3.11.5' and sys_platform == 'win32'",
     "python_full_version >= '3.11.5' and python_full_version < '3.12' and sys_platform == 'emscripten'",
-    "python_full_version < '3.11.5' and sys_platform == 'emscripten'",
     "python_full_version >= '3.11.5' and python_full_version < '3.12' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version < '3.11.5' and sys_platform == 'win32'",
+    "python_full_version < '3.11.5' and sys_platform == 'emscripten'",
     "python_full_version < '3.11.5' and sys_platform != 'emscripten' and sys_platform != 'win32'",
 ]
 
@@ -571,10 +571,10 @@ version = "1.3.3"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.11.5' and python_full_version < '3.12' and sys_platform == 'win32'",
-    "python_full_version < '3.11.5' and sys_platform == 'win32'",
     "python_full_version >= '3.11.5' and python_full_version < '3.12' and sys_platform == 'emscripten'",
-    "python_full_version < '3.11.5' and sys_platform == 'emscripten'",
     "python_full_version >= '3.11.5' and python_full_version < '3.12' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version < '3.11.5' and sys_platform == 'win32'",
+    "python_full_version < '3.11.5' and sys_platform == 'emscripten'",
     "python_full_version < '3.11.5' and sys_platform != 'emscripten' and sys_platform != 'win32'",
 ]
 dependencies = [
@@ -661,16 +661,16 @@ version = "1.4.0"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.15' and sys_platform == 'win32'",
-    "python_full_version == '3.14.*' and sys_platform == 'win32'",
     "python_full_version >= '3.15' and sys_platform == 'emscripten'",
-    "python_full_version == '3.14.*' and sys_platform == 'emscripten'",
     "python_full_version >= '3.15' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version == '3.14.*' and sys_platform == 'win32'",
+    "python_full_version == '3.14.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.14.*' and sys_platform != 'emscripten' and sys_platform != 'win32'",
     "python_full_version == '3.13.*' and sys_platform == 'win32'",
-    "python_full_version == '3.12.*' and sys_platform == 'win32'",
     "python_full_version == '3.13.*' and sys_platform == 'emscripten'",
-    "python_full_version == '3.12.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.13.*' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version == '3.12.*' and sys_platform == 'win32'",
+    "python_full_version == '3.12.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.12.*' and sys_platform != 'emscripten' and sys_platform != 'win32'",
 ]
 dependencies = [
@@ -944,10 +944,10 @@ resolution-markers = [
     "python_full_version == '3.12.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.12.*' and sys_platform != 'emscripten' and sys_platform != 'win32'",
     "python_full_version >= '3.11.5' and python_full_version < '3.12' and sys_platform == 'win32'",
-    "python_full_version < '3.11.5' and sys_platform == 'win32'",
     "python_full_version >= '3.11.5' and python_full_version < '3.12' and sys_platform == 'emscripten'",
-    "python_full_version < '3.11.5' and sys_platform == 'emscripten'",
     "python_full_version >= '3.11.5' and python_full_version < '3.12' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version < '3.11.5' and sys_platform == 'win32'",
+    "python_full_version < '3.11.5' and sys_platform == 'emscripten'",
     "python_full_version < '3.11.5' and sys_platform != 'emscripten' and sys_platform != 'win32'",
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/ae/b6/03bb70946330e88ffec97aefd3ea75ba575cb2e762061e0e62a213befee8/docutils-0.22.4.tar.gz", hash = "sha256:4db53b1fde9abecbb74d91230d32ab626d94f6badfc575d6db9194a49df29968", size = 2291750, upload-time = "2025-12-18T19:00:26.443Z" }
@@ -961,10 +961,10 @@ version = "0.23.2"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.15' and sys_platform == 'win32'",
-    "python_full_version == '3.14.*' and sys_platform == 'win32'",
     "python_full_version >= '3.15' and sys_platform == 'emscripten'",
-    "python_full_version == '3.14.*' and sys_platform == 'emscripten'",
     "python_full_version >= '3.15' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version == '3.14.*' and sys_platform == 'win32'",
+    "python_full_version == '3.14.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.14.*' and sys_platform != 'emscripten' and sys_platform != 'win32'",
     "python_full_version == '3.13.*' and sys_platform == 'win32'",
     "python_full_version == '3.13.*' and sys_platform == 'emscripten'",
@@ -1311,87 +1311,87 @@ wheels = [
 
 [[package]]
 name = "iminuit"
-version = "2.33.0"
+version = "2.34.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/42/d0/e31af328165497a569e403cbf5545fce7899be5c43a20ff3f23f2753185d/iminuit-2.33.0.tar.gz", hash = "sha256:275f3daa1d4f8c33579b96276d7c5fb680a7cfb6fb8bea9a4245a1500d5d328b", size = 1890920, upload-time = "2026-09-17T16:27:10.41Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/ef/bc/e95bcd7249b638e33290a9199c0ebd7f901ac1ac7d0bdce99f22b78c99f7/iminuit-2.34.0.tar.gz", hash = "sha256:bfd6b5164244ed836c6971e885dae63407e318a539dbf39918443d450a303a91", size = 1904033, upload-time = "2026-12-23T05:04:39.443Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/5a/32/44d004770ca9c610f82d33fbbd292eebdcb08845335ad4609bef2a8eef2b/iminuit-2.33.0-cp311-cp311-macosx_10_9_x86_64.whl", hash = "sha256:395e33b2c98cbb329e6cac003d851c10226d40e2692c438d8011c64f34f80adc", size = 454354, upload-time = "2026-09-17T16:25:06.508Z" },
-    { url = "https://files.pythonhosted.org/packages/b1/bd/3baabc7006ab64fcb52d536d6581a3270369eed4921675e8ff5fdb3409f7/iminuit-2.33.0-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:1ca5be65fbf0a79fb654c85143b5918a3c8a587e4f91155ab1069dad667f0d4d", size = 413281, upload-time = "2026-09-17T16:25:07.872Z" },
-    { url = "https://files.pythonhosted.org/packages/99/c0/daae6654f0bbfef808f1bd70e4d04038a8814f0a670dede8aae3cc701bce/iminuit-2.33.0-cp311-cp311-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:b10a8a4be5805edb923c06cb5b6a27d2fa55aea558e52719fde82d017bb72637", size = 431275, upload-time = "2026-09-17T16:25:09.306Z" },
-    { url = "https://files.pythonhosted.org/packages/5b/52/0f69072839e3b78733b37590503771968ef2406cbdcfac2fa76c927d675c/iminuit-2.33.0-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:189279e7b7765402919689cd30c9a3aad46d346e6c99583e5bfe45bd098d3d5e", size = 466913, upload-time = "2026-09-17T16:25:10.856Z" },
-    { url = "https://files.pythonhosted.org/packages/db/eb/e6a572280ac28a8ee2f000217205890951c0b7b20715cd15b8732630db50/iminuit-2.33.0-cp311-cp311-musllinux_1_2_aarch64.whl", hash = "sha256:80548ef6f29840229c11a38931b805ed37637391ae0241824a8f01006e2846ba", size = 1439497, upload-time = "2026-09-17T16:25:12.564Z" },
-    { url = "https://files.pythonhosted.org/packages/c5/31/7b61188adffe95c1cf06f921f66e2d5b8afa2b74129a4a0b0e6e8e3be710/iminuit-2.33.0-cp311-cp311-musllinux_1_2_x86_64.whl", hash = "sha256:ff2dacb027183a566bb2cb69a5c0496fe5a5a9a5c2b010a51fa46e945fafb9a2", size = 1512700, upload-time = "2026-09-17T16:25:14.012Z" },
-    { url = "https://files.pythonhosted.org/packages/28/75/2fe6535434cb810cfce907d0a4b7c547c4eacdf76f2a2ea4b9c9636d5109/iminuit-2.33.0-cp311-cp311-win32.whl", hash = "sha256:ad91aaf74710f0f1e2a61f34bc92166640201795df8d8c0fba310115af743126", size = 557923, upload-time = "2026-09-17T16:25:15.499Z" },
-    { url = "https://files.pythonhosted.org/packages/17/e2/4f718ff25feae3259d07c8c88e73044b4ec4d812f0552d4da690a2894a65/iminuit-2.33.0-cp311-cp311-win_amd64.whl", hash = "sha256:e491d4b5e216806715f239545df1599b5619005be9577397082acc1ccccf4590", size = 592104, upload-time = "2026-09-17T16:25:17.351Z" },
-    { url = "https://files.pythonhosted.org/packages/07/dd/c2103d3e03eb3e0e644efd18d861009ebd57eb2590ef6e24dcd4766736b9/iminuit-2.33.0-cp311-cp311-win_arm64.whl", hash = "sha256:6c7c300877fb3cb9595ae40a6896550f9b1b96a73c4fd877874b562fdb5e97e6", size = 757314, upload-time = "2026-09-17T16:25:18.765Z" },
-    { url = "https://files.pythonhosted.org/packages/af/b3/bf663685da6d88cd62c54db32decc24f18de118a618b60aa43e857243054/iminuit-2.33.0-cp312-cp312-macosx_10_13_x86_64.whl", hash = "sha256:f388e242a1e67c7c07c4af3d79df83c3bdbc3db85f19cf0befc08a536ee63671", size = 458039, upload-time = "2026-09-17T16:25:20.194Z" },
-    { url = "https://files.pythonhosted.org/packages/f0/9c/ac3283b01a88fe38d4f2d59561c3419fa6f3c796f501c0ad0ed131a8c4d6/iminuit-2.33.0-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:6040b5b9bd902a6d3e86ba3107d271302740f9e38f955e6e9e3653e500962e2d", size = 414862, upload-time = "2026-09-17T16:25:21.784Z" },
-    { url = "https://files.pythonhosted.org/packages/c9/a1/1e4e0a90d07b6c34fc5b9de3b6364197d370cdc2a26ffd0a0229dc425d6d/iminuit-2.33.0-cp312-cp312-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:a5f0bc19a7a1bb8ebcd97b2e69d8457c34529638fadccf78b40533538b0ad5b8", size = 432241, upload-time = "2026-09-17T16:25:23.168Z" },
-    { url = "https://files.pythonhosted.org/packages/af/4e/246d91a73d565bf6ccd44b68e5cae4567f722a44e189bdeb18596c67eb76/iminuit-2.33.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:fea96c8b5cafa22c9be50b88a760a9c13906eb6fbba0fcf41299d0518df85554", size = 469137, upload-time = "2026-09-17T16:25:24.575Z" },
-    { url = "https://files.pythonhosted.org/packages/4f/0f/b12dd93af06fd7b525e77050be905bfb18a267e183c9ee55131c20458ea3/iminuit-2.33.0-cp312-cp312-musllinux_1_2_aarch64.whl", hash = "sha256:0c162de812bfc6374d36a481cfa7b37f853d900d0e215d18916686337d176602", size = 1439348, upload-time = "2026-09-17T16:25:26.272Z" },
-    { url = "https://files.pythonhosted.org/packages/c4/ab/b86f622c8688f8341f359326a424dfdfcf5e3c0f7ae7e538fabd11ab7ae6/iminuit-2.33.0-cp312-cp312-musllinux_1_2_x86_64.whl", hash = "sha256:4cfd8e06f94d475fa307c94dbcac69826daeaaa963589c3eb8fe472fe4301e53", size = 1513967, upload-time = "2026-09-17T16:25:27.741Z" },
-    { url = "https://files.pythonhosted.org/packages/b0/32/76f44907f2e8fb7eee200f62bd26d3a84bce486538e2cbd94eb8b97d5c2d/iminuit-2.33.0-cp312-cp312-win32.whl", hash = "sha256:88fbcf9ece9da85b39cb8fc29e49e534c60c650f8f0be830682e6edb7703d076", size = 558751, upload-time = "2026-09-17T16:25:29.322Z" },
-    { url = "https://files.pythonhosted.org/packages/2d/d7/b9461b465654999b463cb8065863b186c12464b239751e4370899daa36d8/iminuit-2.33.0-cp312-cp312-win_amd64.whl", hash = "sha256:b9517a242dfb76662859705b02e976ae5bb96feb160c69da5cf5a1aea0e10436", size = 593899, upload-time = "2026-09-17T16:25:32.366Z" },
-    { url = "https://files.pythonhosted.org/packages/b5/6e/78981d6b013a89bcf00325e6e29e31ac7862f32144b4bc418d5aa6a7988b/iminuit-2.33.0-cp312-cp312-win_arm64.whl", hash = "sha256:94e1c2403abaf4fb96ffd15447cea7e63d9ad6c7fea24ca3ee23a1305de65ec3", size = 759523, upload-time = "2026-09-17T16:25:33.793Z" },
-    { url = "https://files.pythonhosted.org/packages/49/9d/a65576d7aee74bef5b19c646d4148cd41f7cfcaf95c409e0581d912232b7/iminuit-2.33.0-cp313-cp313-ios_13_0_arm64_iphoneos.whl", hash = "sha256:ab57a2095ab988eef824f77e2b05be56f20c5fabab2fbf10b5a99f3b0021ef71", size = 406413, upload-time = "2026-09-17T16:25:35.728Z" },
-    { url = "https://files.pythonhosted.org/packages/5a/0b/5fa56e70f159e4738b541d2ae1c9351ea58b35636c02732a28cabca21819/iminuit-2.33.0-cp313-cp313-ios_13_0_arm64_iphonesimulator.whl", hash = "sha256:dc4162848c1d2df1c64def8306b46b3a768d7685f6a85b7905c18d07d9f84372", size = 414566, upload-time = "2026-09-17T16:25:37.012Z" },
-    { url = "https://files.pythonhosted.org/packages/b7/c0/4ca3006c3cea74b9bfbb4753ca32bb906468c27b4c6a54081f94598ad2a3/iminuit-2.33.0-cp313-cp313-ios_13_0_x86_64_iphonesimulator.whl", hash = "sha256:31787fe9d228582dd070cfc642bbbd902eae1e6668d98448a8a9c91f4479f036", size = 458288, upload-time = "2026-09-17T16:25:38.405Z" },
-    { url = "https://files.pythonhosted.org/packages/27/86/b6d4e2d904745febec2faeeb8b5d44ba32ffeec1c8dd853fb507164b1690/iminuit-2.33.0-cp313-cp313-macosx_10_13_x86_64.whl", hash = "sha256:658380f93ce9872407207714af174e69fb2b03e3b222d2166ce35eb6d447e072", size = 458191, upload-time = "2026-09-17T16:25:39.936Z" },
-    { url = "https://files.pythonhosted.org/packages/54/37/32723481f3dc97b04b03c6feb20001b658f76ccdd181ac02df5f113b30e3/iminuit-2.33.0-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:4a0777d61518004b888c7cfe10ca776ed6d9cbaa8db5cbd5c4087ab9bdcba4cd", size = 414910, upload-time = "2026-09-17T16:25:41.319Z" },
-    { url = "https://files.pythonhosted.org/packages/c9/be/cb302ccee7130ebb9fd735b5697c03793ba2220ab642b8d58a72af8e1f8b/iminuit-2.33.0-cp313-cp313-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:1f6ad9b7921c1d8a13b332595371357d7c99b85442e0a43967732bae7f649b50", size = 432274, upload-time = "2026-09-17T16:25:42.774Z" },
-    { url = "https://files.pythonhosted.org/packages/93/6b/401240bf42c1dd4f68908db4aeb7001808e49977a60f185d5866b6fd528f/iminuit-2.33.0-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:be819c42d30a54c9f86a04dfe3109e348099f35e187c300030cc34d215fc60da", size = 468994, upload-time = "2026-09-17T16:25:44.121Z" },
-    { url = "https://files.pythonhosted.org/packages/d2/81/7b49912e1ea4c7c786a5bcd9140052b216478b829af377da0fe493524acc/iminuit-2.33.0-cp313-cp313-musllinux_1_2_aarch64.whl", hash = "sha256:9a6c83022537c825919b763b61ef137498c2baafe0da36d79599ecab3e1e87f4", size = 1439380, upload-time = "2026-09-17T16:25:45.671Z" },
-    { url = "https://files.pythonhosted.org/packages/09/18/36f97106c316b0f7985959fc19e04e425409c37cad623f473b9b261e1fb9/iminuit-2.33.0-cp313-cp313-musllinux_1_2_x86_64.whl", hash = "sha256:2b789d75ae200b42ee478170738ea55bfb06f3f46fd4d49eb45b2142889886bb", size = 1514127, upload-time = "2026-09-17T16:25:47.273Z" },
-    { url = "https://files.pythonhosted.org/packages/50/59/acfce6dad744178eff24bacfe76a64cd218e755e672e7dc2edce64f4a2f8/iminuit-2.33.0-cp313-cp313-pyemscripten_2025_0_wasm32.whl", hash = "sha256:00e3cdbfaba896af9ad9dcff95fd56306a93f7515e5a627c302ce94808f44831", size = 316865, upload-time = "2026-09-17T16:25:48.882Z" },
-    { url = "https://files.pythonhosted.org/packages/ea/bf/bb2bdc6cf30444336cc182e242697c5de73161569811c1425dd73e0b9752/iminuit-2.33.0-cp313-cp313-win32.whl", hash = "sha256:0a2acd617f0424cce37831168cba88c94376ab83cc8d65c31820499e25ae1106", size = 558723, upload-time = "2026-09-17T16:25:50.317Z" },
-    { url = "https://files.pythonhosted.org/packages/fd/58/e22ba95193dcc2ed2c0db13bf0c01bb3cbd3f915cffd8db8f708e9c4b812/iminuit-2.33.0-cp313-cp313-win_amd64.whl", hash = "sha256:032b68ed1cd08f64a07499d980f57debb88098339bb813458a36cf1bf4aa8a38", size = 593973, upload-time = "2026-09-17T16:25:51.72Z" },
-    { url = "https://files.pythonhosted.org/packages/e7/52/1be8e76e2741479aca4494f952806dd38e75c879c830bb9abc3861cfbe86/iminuit-2.33.0-cp313-cp313-win_arm64.whl", hash = "sha256:509f277511495ce94f295df56ffcaf67c7d9e21ad7d92a26de6b219192860e6e", size = 759455, upload-time = "2026-09-17T16:25:53.105Z" },
-    { url = "https://files.pythonhosted.org/packages/72/ac/c03c5c239c3a6bb4a4503bf12147e4fbbe072db23c313582232ae28c9887/iminuit-2.33.0-cp314-cp314-ios_13_0_arm64_iphoneos.whl", hash = "sha256:8a7e575bd72a6ff310d35fb7a7687cb0bce2db77a97c79485161bc7a9ca83a9f", size = 406874, upload-time = "2026-09-17T16:25:54.778Z" },
-    { url = "https://files.pythonhosted.org/packages/02/e3/b0b937acfb893690dfdfe40ecff12454288e1e4f68aba31b2b31d03e3085/iminuit-2.33.0-cp314-cp314-ios_13_0_arm64_iphonesimulator.whl", hash = "sha256:f158f58851d96a26d27b50d606335915ce79d798265600e6039260bd034964cc", size = 415338, upload-time = "2026-09-17T16:25:56.435Z" },
-    { url = "https://files.pythonhosted.org/packages/99/1b/234aa216744f029af1400d565f000cc8d5b5ab6d41f1ed6dc019c63e7e6a/iminuit-2.33.0-cp314-cp314-ios_13_0_x86_64_iphonesimulator.whl", hash = "sha256:ce6e4348a5e8d0ea927fb9586306f45d836fea9f5542ad777420d74f5edd1da3", size = 458710, upload-time = "2026-09-17T16:25:57.844Z" },
-    { url = "https://files.pythonhosted.org/packages/fb/8f/5233719a645454e38af7c6db098adaa992cc787bf1650afe5b12e172083c/iminuit-2.33.0-cp314-cp314-macosx_10_15_x86_64.whl", hash = "sha256:e52c4078e2305778ffbe25fbcf648f53694c98dd2d356a850981803b74072a2f", size = 458619, upload-time = "2026-09-17T16:25:59.313Z" },
-    { url = "https://files.pythonhosted.org/packages/f9/4f/44e5f431c64764354e9fa71aa0415b89d11fc8585132c25a5eb4798994aa/iminuit-2.33.0-cp314-cp314-macosx_11_0_arm64.whl", hash = "sha256:f7e660dd87ef8f8b9063a81ce0b2a1b83b47acc2382a95fbfd127576d6be2a59", size = 415706, upload-time = "2026-09-17T16:26:00.639Z" },
-    { url = "https://files.pythonhosted.org/packages/92/fa/8da7de8f9fc9c038fa8bb54f452941de861a4e7c8ad91248ae1bab65bb2e/iminuit-2.33.0-cp314-cp314-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:92fa0d6f8615a283576cdb1ca607bc1c322730a74c971a3ba819d09360fcd7f2", size = 433660, upload-time = "2026-09-17T16:26:02.163Z" },
-    { url = "https://files.pythonhosted.org/packages/c8/d8/90e376a19d98e8d27f3850575a020bae1d39d3dda9836a256e0533511324/iminuit-2.33.0-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:fae1f1efb8770b7a7a49b0e9643e493149d3f5391f7ae47b60319be2e2e808aa", size = 469258, upload-time = "2026-09-17T16:26:03.582Z" },
-    { url = "https://files.pythonhosted.org/packages/7b/6a/d214314a7b4287732ebf051ec0cd8ed40fa7394dcc86af0f6edac8e7d3d6/iminuit-2.33.0-cp314-cp314-musllinux_1_2_aarch64.whl", hash = "sha256:874575b57a8e9e1b519d4d2d0073e55981f2235b17bd3f439decfc47a74002d1", size = 1440607, upload-time = "2026-09-17T16:26:05.082Z" },
-    { url = "https://files.pythonhosted.org/packages/0e/03/313d293fb6b4a73f2c11822e290489aa3ce5e6b7e0a7acf1ca6b3ddc33d8/iminuit-2.33.0-cp314-cp314-musllinux_1_2_x86_64.whl", hash = "sha256:d76230431d2667f06386340278a11f912f84997dd5aa1bf5c0e0cdf8f705b5c5", size = 1514283, upload-time = "2026-09-17T16:26:06.706Z" },
-    { url = "https://files.pythonhosted.org/packages/e7/6a/367bab5f364f63dbfb6d8d36ce30bf17bcc0ab6849a9aa68ee3ed88e16dc/iminuit-2.33.0-cp314-cp314-pyemscripten_2026_0_wasm32.whl", hash = "sha256:1917d7e777aac9e896a773dd963b83b7bbcb5870b27bb191c3f29d91ce216e4d", size = 318405, upload-time = "2026-09-17T16:26:08.183Z" },
-    { url = "https://files.pythonhosted.org/packages/e3/b1/abd341c21747d37bea4cd06e6e7b7342fbc930cf78f438a549c672aa6966/iminuit-2.33.0-cp314-cp314-win32.whl", hash = "sha256:f1581e75e48b1d3519d3c71ac3b78d41458f71ce6f38e93e81807b4737741de4", size = 569504, upload-time = "2026-09-17T16:26:09.501Z" },
-    { url = "https://files.pythonhosted.org/packages/13/b0/02b3fc6df69aa21075b8186d3e253dfa2a22338f8f5d31bbd25cf005aca9/iminuit-2.33.0-cp314-cp314-win_amd64.whl", hash = "sha256:f8b366e90c3f5a940acc4a1213ebd8faa17461eea857b8bb7ebc22fe20304226", size = 609655, upload-time = "2026-09-17T16:26:10.914Z" },
-    { url = "https://files.pythonhosted.org/packages/4f/03/f630ee5ae34177e89c0a273763bf16bab87f78b44d001d3029485775b8c5/iminuit-2.33.0-cp314-cp314-win_arm64.whl", hash = "sha256:436f583ed6fdb3490726125274e7b65839d694add16a58264939d7378fd32998", size = 780954, upload-time = "2026-09-17T16:26:12.511Z" },
-    { url = "https://files.pythonhosted.org/packages/e0/83/63e7a2afebdee6c8f7a7592f0be5442643382e834f4efa23edb48c760471/iminuit-2.33.0-cp314-cp314t-macosx_10_15_x86_64.whl", hash = "sha256:5e148fbcb0a0089ca427d646c04402c5889fece7269d4afc2ec7befa47c96268", size = 477411, upload-time = "2026-09-17T16:26:13.928Z" },
-    { url = "https://files.pythonhosted.org/packages/10/26/b92bdb6527651ce3be4b2c05e64128729c48963093fff9f8c01075fb0fc0/iminuit-2.33.0-cp314-cp314t-macosx_11_0_arm64.whl", hash = "sha256:9e9d2f93e2fe49d1aa896a503c494df93014995741756eca704bf7ae72c4ea7d", size = 434203, upload-time = "2026-09-17T16:26:15.625Z" },
-    { url = "https://files.pythonhosted.org/packages/5b/37/7ac302c4f2e1a224a0d49be9208bea7ea213173ce270fdb6f303fd2693da/iminuit-2.33.0-cp314-cp314t-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:e2535124a880019c19556587db3257cf2c361d65be556f9735d231ec7d1528a3", size = 434341, upload-time = "2026-09-17T16:26:17.004Z" },
-    { url = "https://files.pythonhosted.org/packages/b8/70/427f11cc5fbb03dee45198330d7cc71ec83a5a73cda65c5057a32f478c17/iminuit-2.33.0-cp314-cp314t-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:0ddd209e05ba6fc14e544740d4617882e48ade0025a5c0432da381f263fbea79", size = 471470, upload-time = "2026-09-17T16:26:18.409Z" },
-    { url = "https://files.pythonhosted.org/packages/87/4e/8aa90612d0d5fc8e6e2a40abda8f9e602d0a40fe6279b9657deb0837ad01/iminuit-2.33.0-cp314-cp314t-musllinux_1_2_aarch64.whl", hash = "sha256:aec7207f4ff0c9784fd3cdb231565a15eef20dada3029825a15e40c8a976c7c3", size = 1442105, upload-time = "2026-09-17T16:26:20.285Z" },
-    { url = "https://files.pythonhosted.org/packages/21/1d/6c0e622c10f6e64c6cbed833e091beaacdc4d2cd79d77e7b1c8ec14ccd35/iminuit-2.33.0-cp314-cp314t-musllinux_1_2_x86_64.whl", hash = "sha256:495cc45d09aab85a2f7e2e6afafb154ad7c75330271474e1d23ee9a7fdee5e09", size = 1516406, upload-time = "2026-09-17T16:26:22.07Z" },
-    { url = "https://files.pythonhosted.org/packages/59/39/f7662b477c29406d25446cc712e70d5e73c3b609352627c158b70ec2756e/iminuit-2.33.0-cp314-cp314t-win_amd64.whl", hash = "sha256:d03056e2e79679d3b51377c9f543622380c64101bc74911a793a2ed471bb7be7", size = 621731, upload-time = "2026-09-17T16:26:23.982Z" },
-    { url = "https://files.pythonhosted.org/packages/27/8b/16dbf16f40f9b1a2a8ef64d2ecf4a7e3cdb6a9df23ab1428f4de90795a7f/iminuit-2.33.0-cp314-cp314t-win_arm64.whl", hash = "sha256:50c6e6710954ab694ec69c4e6b7aad4e4713cf0999082900311b06415168545b", size = 792953, upload-time = "2026-09-17T16:26:25.583Z" },
-    { url = "https://files.pythonhosted.org/packages/47/ce/717d4cc6702e0ed52df8ed49725c191186c78afc5a65b642c1751dc22d76/iminuit-2.33.0-cp315-cp315-ios_13_0_arm64_iphoneos.whl", hash = "sha256:e5b61fa0d3fa768752d74afd5312674319765e14cc9462af80314db8e00ba7ad", size = 406878, upload-time = "2026-09-17T16:26:27.049Z" },
-    { url = "https://files.pythonhosted.org/packages/04/62/2dd83bfe7948175d6dbd4c10912e1f7d5c9460cad605b808a9f5c988773f/iminuit-2.33.0-cp315-cp315-ios_13_0_arm64_iphonesimulator.whl", hash = "sha256:b599a4cc6184d510e0e66140859be79bbf72ff822ad1ec00e1614e32a7756d3b", size = 415343, upload-time = "2026-09-17T16:26:28.54Z" },
-    { url = "https://files.pythonhosted.org/packages/d8/60/30182f66c81b9bcb18135f632b7881137488252400f52936b92abe94ea62/iminuit-2.33.0-cp315-cp315-ios_13_0_x86_64_iphonesimulator.whl", hash = "sha256:55f6c4461020a3db1245ced56aa9239dfe4ea76d18923d1883ed3367e118d810", size = 458716, upload-time = "2026-09-17T16:26:30.03Z" },
-    { url = "https://files.pythonhosted.org/packages/cc/2a/18cb2a840bdce8fcd234bc113955dd8192adb3b1d46a8bef9ee706c00a44/iminuit-2.33.0-cp315-cp315-macosx_10_15_x86_64.whl", hash = "sha256:0147f8832abc82d58131e8492b286ca4888f7f037ac2326026432dde138d2358", size = 458621, upload-time = "2026-09-17T16:26:31.784Z" },
-    { url = "https://files.pythonhosted.org/packages/e8/bd/4f8978cb4fb21c412b4b9b8e9d547ac5ce0375dffe75ddacdc9fae08e563/iminuit-2.33.0-cp315-cp315-macosx_11_0_arm64.whl", hash = "sha256:ea8b3406a3134090731dae819d81af470e46e7e272fbb2edb91697856fc6a94c", size = 415712, upload-time = "2026-09-17T16:26:33.455Z" },
-    { url = "https://files.pythonhosted.org/packages/c8/f2/0ce6c39c45e3dde7cd431ba5b85966d071af4340d8237c04506ef2d3b341/iminuit-2.33.0-cp315-cp315-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:5fd4eae421118153bd8d9d43aac73ba2532370f647a376c8f558e7c2619ec209", size = 433662, upload-time = "2026-09-17T16:26:35.282Z" },
-    { url = "https://files.pythonhosted.org/packages/9a/02/d2a69973a1462b8efc4d8dbca020bc5d773cc8d3ed323eedc4864548c924/iminuit-2.33.0-cp315-cp315-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:a0fc77e634c0e94ade501d8afd70ecb353d255464effdabd2ff3f3a015885b7c", size = 469262, upload-time = "2026-09-17T16:26:36.771Z" },
-    { url = "https://files.pythonhosted.org/packages/4d/f3/b7e091cad52355eb3a9d4d0ce0b768c309214b269b36446f997c970fe154/iminuit-2.33.0-cp315-cp315-musllinux_1_2_aarch64.whl", hash = "sha256:652b3471a266b363b8945b864b57766f9595865d9c924c5c2636333cbf89d380", size = 1440612, upload-time = "2026-09-17T16:26:38.291Z" },
-    { url = "https://files.pythonhosted.org/packages/31/ed/339a7f85fdd2863c5b9561084ac2b64a3625979b024b7942e37ce3a51636/iminuit-2.33.0-cp315-cp315-musllinux_1_2_x86_64.whl", hash = "sha256:eb3656a592785b9433c86c1d0b14b418ca39990189f2dc7001bca6191770bd71", size = 1514284, upload-time = "2026-09-17T16:26:39.955Z" },
-    { url = "https://files.pythonhosted.org/packages/00/4a/d5e083d0ac9a97f557ffb6f67ea9b614c11f4c16ec4c91d20e65389d2ffc/iminuit-2.33.0-cp315-cp315-pyemscripten_2026_5_wasm32.whl", hash = "sha256:9a554ff4a0bf0364d0d2831deb60eab0ae142d254e3dd16648232f1db8cb7f04", size = 318316, upload-time = "2026-09-17T16:26:41.479Z" },
-    { url = "https://files.pythonhosted.org/packages/28/2e/12e3c333e958d3f33c7ff3a0f63c63c8195c35835816af0290ce0428d3f5/iminuit-2.33.0-cp315-cp315-win32.whl", hash = "sha256:51e1dc95649799f5414601db857d4b173d593cfb65505c6c7a67afac816ce9ae", size = 569888, upload-time = "2026-09-17T16:26:42.9Z" },
-    { url = "https://files.pythonhosted.org/packages/a0/d6/4a4500d8adf68bdbcace6106b978aef65162098c311ec77e0460b1a50418/iminuit-2.33.0-cp315-cp315-win_amd64.whl", hash = "sha256:ca33bea35231c8337823f9901f80c67ee797dee63e318233550ceafcf4ebf18f", size = 609674, upload-time = "2026-09-17T16:26:44.402Z" },
-    { url = "https://files.pythonhosted.org/packages/04/4e/3ed29d7ea19b289ba7f28b7516851a6c9c331798aaa1cdb21a1459557f55/iminuit-2.33.0-cp315-cp315-win_arm64.whl", hash = "sha256:66d9dcca06d45c921805a6e8c4fc396939e2536eda2c7d04193cb0239db6fc2d", size = 780991, upload-time = "2026-09-17T16:26:46.075Z" },
-    { url = "https://files.pythonhosted.org/packages/5f/c1/1023b9aa460c26d60858266a96a5b857d16deebebb6889f8f0a653f6ff3d/iminuit-2.33.0-cp315-cp315t-macosx_10_15_x86_64.whl", hash = "sha256:b30fb5c5c137dd7bc3df8215fcf6db90c6efe2bb0b22d07f83a8b23780242164", size = 477260, upload-time = "2026-09-17T16:26:47.548Z" },
-    { url = "https://files.pythonhosted.org/packages/dd/60/775ba2fa77d1fd0c21c3cf7f3a84af8b928e46928e3f392f05bacd9d6ee4/iminuit-2.33.0-cp315-cp315t-macosx_11_0_arm64.whl", hash = "sha256:452964a8b89b1438463d7dfc68815863e5f36d995fe4d3469ca70147e303d59d", size = 434109, upload-time = "2026-09-17T16:26:49.003Z" },
-    { url = "https://files.pythonhosted.org/packages/7a/ff/8efd050ad7ca155b16e6a5a786ee5d236ec4488f07391b1cf9ca20ec6ec9/iminuit-2.33.0-cp315-cp315t-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:649c15fa20259b7777bad1e5bc905943fec9f63254d2e1506e3a67e8ac61900a", size = 435386, upload-time = "2026-09-17T16:26:50.555Z" },
-    { url = "https://files.pythonhosted.org/packages/d3/62/df13543f4d76effa24e8fd1408cc14979a46aac433d72c63db7c2345170d/iminuit-2.33.0-cp315-cp315t-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:db71770717e9e43deba60112cb3b02bf54f72e536e1cbc3406f5a9e31be95acd", size = 472607, upload-time = "2026-09-17T16:26:52.033Z" },
-    { url = "https://files.pythonhosted.org/packages/67/ca/4659dd576143e4dc6d7e442baa6b55347f1f4493e4b0236edd32c4348299/iminuit-2.33.0-cp315-cp315t-musllinux_1_2_aarch64.whl", hash = "sha256:6a262caf7ac4d1d877d5838b2e0eb81187a5d4a6bed131c77f0d6e37a2965433", size = 1443865, upload-time = "2026-09-17T16:26:53.569Z" },
-    { url = "https://files.pythonhosted.org/packages/f8/4f/87a3e67f2ec65f3aa9e7948c3fbf5eab9d389adff87923568589ef7a9d00/iminuit-2.33.0-cp315-cp315t-musllinux_1_2_x86_64.whl", hash = "sha256:4a09bd0e6a279cf9ea559aaced6e8cf56c7753741c5a11dcdce18f39fdc0c859", size = 1517142, upload-time = "2026-09-17T16:26:55.159Z" },
-    { url = "https://files.pythonhosted.org/packages/7a/cc/b449c0d8ac4e35d789a412fc112a2f54cb9bfab98d5583607380cfe53245/iminuit-2.33.0-cp315-cp315t-win_amd64.whl", hash = "sha256:7a3e007bb4e4d11f0ffb3d4c791134d59b6c46571b3208ccdf391516a47505c0", size = 621613, upload-time = "2026-09-17T16:26:56.822Z" },
-    { url = "https://files.pythonhosted.org/packages/61/61/49197a32f2eca87b9938ba441becf224cf8dced72962993805156d7bd2dc/iminuit-2.33.0-cp315-cp315t-win_arm64.whl", hash = "sha256:26f4a86569b128e37396197a70ed96fca4a573f003deb49128db94041c8b04fb", size = 792955, upload-time = "2026-09-17T16:26:58.497Z" },
+    { url = "https://files.pythonhosted.org/packages/8a/d8/fe2f64640f51bb7229e16ea7deb87c302a17aab33050dfa51df688ec73f2/iminuit-2.34.0-cp311-cp311-macosx_10_9_x86_64.whl", hash = "sha256:e43b475845f9e71edecf968a1f23645a37fc0022d19e130b5fe8a25bfc1bc38c", size = 474663, upload-time = "2026-12-23T05:02:57.761Z" },
+    { url = "https://files.pythonhosted.org/packages/12/ee/6dd0f2de2e3c385fc113dc66c01615922678f26c0a294b0f4586af0e4aa8/iminuit-2.34.0-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:87fe75b3bec0f5db708fec856fdeea5b9d35c4eaf3f609db1e765f7b85b13d90", size = 432420, upload-time = "2026-12-23T05:02:58.934Z" },
+    { url = "https://files.pythonhosted.org/packages/9e/c1/a78a37cd7c660f01a721e5421b7babef2eae560a5d2e554de6cca75b755e/iminuit-2.34.0-cp311-cp311-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:bc366cce3ba4a2eff1124b928e8ff16841b1478ad1c0ed9a844e42fe60f8be47", size = 451346, upload-time = "2026-12-23T05:03:00.296Z" },
+    { url = "https://files.pythonhosted.org/packages/90/ac/1b8586808bfa72328d5744963d4754edcdf6d38dff604960afa141357e3b/iminuit-2.34.0-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:d46b74a58968c17fb83bd0f09efdf794475387e370cefbe3a51a74803ac74111", size = 489987, upload-time = "2026-12-23T05:03:01.55Z" },
+    { url = "https://files.pythonhosted.org/packages/77/f1/2a7b3d8e21db163650e53b52fa8e7512764e65126d347a2cbcddec5ed64e/iminuit-2.34.0-cp311-cp311-musllinux_1_2_aarch64.whl", hash = "sha256:c1e26870e89cf6717a52b4b33827c4d4a7c18e11380ee158afe9a3f3e583f1a0", size = 1460582, upload-time = "2026-12-23T05:03:02.851Z" },
+    { url = "https://files.pythonhosted.org/packages/5f/a7/db1d5b729c61b88a7ffee428afe9305dfeff8c707e3dfce71443c34ad4d1/iminuit-2.34.0-cp311-cp311-musllinux_1_2_x86_64.whl", hash = "sha256:0fc52e3a06db016c9410909169f3a6eb6dd40001a9ecb00a9a27b84139ff3914", size = 1533669, upload-time = "2026-12-23T05:03:04.301Z" },
+    { url = "https://files.pythonhosted.org/packages/8e/32/cb1480ad4c038b7d5f37afc1a3ae26eebcfb08d55435c33f4215ee1a9ab0/iminuit-2.34.0-cp311-cp311-win32.whl", hash = "sha256:c3ccc2bdf6ba8a7dd73222f8f65788787fe94b48f109bc0241897ca27ccb8900", size = 578277, upload-time = "2026-12-23T05:03:05.74Z" },
+    { url = "https://files.pythonhosted.org/packages/e3/6e/db9f9c234f8bf5adf6dece3d230c7df4f2b7934695c59e93e63659d53883/iminuit-2.34.0-cp311-cp311-win_amd64.whl", hash = "sha256:e6d7b98558b283fe99ff9abc49e9efa72cc2ef0c918faebd44f3ca860f920c2f", size = 606813, upload-time = "2026-12-23T05:03:07.014Z" },
+    { url = "https://files.pythonhosted.org/packages/5a/d1/99b68397e6e7e30a2e1ecef4ce996ffef95e859894b676899f034cdfe89d/iminuit-2.34.0-cp311-cp311-win_arm64.whl", hash = "sha256:d7ad90f61ad32a8f931dd418c4c77866a099cf46bfdcd4a2550f2877fd251bb1", size = 785653, upload-time = "2026-12-23T05:03:08.776Z" },
+    { url = "https://files.pythonhosted.org/packages/38/86/61e600db105ba6061306a5a081c55f4d788c33f7ed471b4e5929f6cfd1d6/iminuit-2.34.0-cp312-cp312-macosx_10_13_x86_64.whl", hash = "sha256:5799fd8418f879bebd40bc12aa3e16b7c1abbb84c7599bc72b3d60712f45f9a7", size = 478558, upload-time = "2026-12-23T05:03:10.305Z" },
+    { url = "https://files.pythonhosted.org/packages/93/51/f5b15a369cd77ebde1593fc43d698be888b11475427dbfeb3b3c0b3d8dc9/iminuit-2.34.0-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:12b31a6fb0bd0bf0d68c6724457d0cd83dc9cf9782a5309b29c62c09e1505673", size = 434306, upload-time = "2026-12-23T05:03:11.717Z" },
+    { url = "https://files.pythonhosted.org/packages/6f/27/f4dd460e40745e897de001012f0e486af5b614f0d2dd59c45be7d5e9d452/iminuit-2.34.0-cp312-cp312-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:dcd88e958e79244cd6809f8b4b157901fbbfcd5bf10f2403375967dd2c855dd4", size = 453453, upload-time = "2026-12-23T05:03:12.995Z" },
+    { url = "https://files.pythonhosted.org/packages/88/ed/db249a902d4ad6e552cd855e82fe1165c2242083cf1e79f4e48b31cf9c01/iminuit-2.34.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:6b73ccede18c0b7caed96af5a0ee58cce180609fb1675b598e656263b3f42013", size = 490949, upload-time = "2026-12-23T05:03:14.303Z" },
+    { url = "https://files.pythonhosted.org/packages/ba/c0/58e1f76fd3bc7e5914edd6cbf9b1b30e69f226cfcb47c0f1cb110e8cdfa3/iminuit-2.34.0-cp312-cp312-musllinux_1_2_aarch64.whl", hash = "sha256:be8fcf88fcac206fa33811daca298029f23ea3220ed8402c89271d9c94dc2735", size = 1461931, upload-time = "2026-12-23T05:03:15.571Z" },
+    { url = "https://files.pythonhosted.org/packages/96/dd/ca3ebb5cd3bda83c40bb44533f0e68d50f85de5c9644227a117130201752/iminuit-2.34.0-cp312-cp312-musllinux_1_2_x86_64.whl", hash = "sha256:ecf169eab40c269006e3844bb63e8749cc1ca614d5647021877c54b905094b26", size = 1534757, upload-time = "2026-12-23T05:03:17.288Z" },
+    { url = "https://files.pythonhosted.org/packages/8d/f3/08c0253206f5c620063262b7a58a0a03ae55cd25cc80bbdf528a344f0751/iminuit-2.34.0-cp312-cp312-win32.whl", hash = "sha256:fbd3391842eb6ed90b9bf5d647cfc3b265c1f181b9f3e3ad39c4f7273586884c", size = 577637, upload-time = "2026-12-23T05:03:18.974Z" },
+    { url = "https://files.pythonhosted.org/packages/70/2b/1940dd0f57bfba5aef3d0967ea200de81cb631f920c7a89725a43981d0f1/iminuit-2.34.0-cp312-cp312-win_amd64.whl", hash = "sha256:18ffbe4f255167c504948a69847ad93422362a45a675a5a2642ed52b98cb7337", size = 608500, upload-time = "2026-12-23T05:03:20.19Z" },
+    { url = "https://files.pythonhosted.org/packages/fe/f7/f829788de0a77b34548f6deb1b818877752040776af64b06253762a1f694/iminuit-2.34.0-cp312-cp312-win_arm64.whl", hash = "sha256:98717d2ce527c12404af8765cf792effc162a939204dce2fc43c49d4fd06b397", size = 790259, upload-time = "2026-12-23T05:03:21.378Z" },
+    { url = "https://files.pythonhosted.org/packages/16/b6/6051fed2a69ed7ba414393833e83b9e4c9e3b4f44280b597cf2571a08b99/iminuit-2.34.0-cp313-cp313-ios_13_0_arm64_iphoneos.whl", hash = "sha256:7517b1d622b9d62bbd6cd8ff85a095c781f3a7d459cff4684926252b6c24291d", size = 425230, upload-time = "2026-12-23T05:03:22.749Z" },
+    { url = "https://files.pythonhosted.org/packages/bf/ae/169517ab4c105c2c4ba84bf47edfe782036a6d5af1d18412e7913e8e1434/iminuit-2.34.0-cp313-cp313-ios_13_0_arm64_iphonesimulator.whl", hash = "sha256:049059629e57a7a432beb19f13bb79cac1c05db3cbc563a5b5fc1491abd78eeb", size = 433891, upload-time = "2026-12-23T05:03:24.043Z" },
+    { url = "https://files.pythonhosted.org/packages/92/b9/7c350d7574befd3d8f128116841e24620c0ef4f6d0e04583a842c3a9a3de/iminuit-2.34.0-cp313-cp313-ios_13_0_x86_64_iphonesimulator.whl", hash = "sha256:bc3d07038c1bc79bf27a479b8e87b06e4b024b33837889bab9679ff06a1b1659", size = 478570, upload-time = "2026-12-23T05:03:25.473Z" },
+    { url = "https://files.pythonhosted.org/packages/5f/34/c1e4c879f50be52b63a37473301c0a1a716139be7edf0724fa704d6c93e3/iminuit-2.34.0-cp313-cp313-macosx_10_13_x86_64.whl", hash = "sha256:fd9fc1af64bc53c62a52086ece1957e220d6adbb4ac32f1788606bbf548c7ab6", size = 478674, upload-time = "2026-12-23T05:03:27.041Z" },
+    { url = "https://files.pythonhosted.org/packages/66/75/2f57c416d3e5e0dc99b462c0fd5281fab66ec1a088b254958eb1ba6e7102/iminuit-2.34.0-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:654d49baf882d6fd20945292e35e03fbc8e24b7c73fb4c9c6307b5187337237b", size = 434380, upload-time = "2026-12-23T05:03:28.793Z" },
+    { url = "https://files.pythonhosted.org/packages/36/ec/8cab84c829b30166b32efdbcc47f7eba3c9e2c4d2b371be62d9884c36b80/iminuit-2.34.0-cp313-cp313-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:bd8c2cf0d09864c41fddfb5c1e072f0b47472ea8c26e65e8d7563ccd3f20f810", size = 453471, upload-time = "2026-12-23T05:03:30.447Z" },
+    { url = "https://files.pythonhosted.org/packages/58/11/25e59b00d77ada4b78348bc699d0df5e31ba149fdcf5ef8952940c2b8ef2/iminuit-2.34.0-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:31628b913256b705039ddbf2b3339453e31f1379ea51b5f1f511d6fad3fe4869", size = 490722, upload-time = "2026-12-23T05:03:31.696Z" },
+    { url = "https://files.pythonhosted.org/packages/0f/6f/b2ea11cf2d85bc459839450f1a2782e4598959f96b6603a147cd936eba45/iminuit-2.34.0-cp313-cp313-musllinux_1_2_aarch64.whl", hash = "sha256:991e98729cf156def1d7c413bae14c1f70b434a6850c55166507ba3c1380464a", size = 1461589, upload-time = "2026-12-23T05:03:33.231Z" },
+    { url = "https://files.pythonhosted.org/packages/06/16/b3569b26fb6e2deb343ef4e50bf5620ff4ff1024a896f87b3cff8d534a9f/iminuit-2.34.0-cp313-cp313-musllinux_1_2_x86_64.whl", hash = "sha256:2aa97a1b08b98f2405f5891ab172d12cd88a82d461df80b7a61e0f8b73484cf3", size = 1534836, upload-time = "2026-12-23T05:03:34.62Z" },
+    { url = "https://files.pythonhosted.org/packages/03/0d/db326e894efa04585ac2459b1d168d8cd2cd2cc28a15db89392e811fc8c1/iminuit-2.34.0-cp313-cp313-pyemscripten_2025_0_wasm32.whl", hash = "sha256:a9c475019206d1cadd7227b899fd00c7e84a70bf24e5334311e936c0d6b8bf28", size = 373100, upload-time = "2026-12-23T05:03:36.228Z" },
+    { url = "https://files.pythonhosted.org/packages/d6/62/501db122ed9c30b9d42539f63f260f4997054f5aac6212cedd64d6a87dc8/iminuit-2.34.0-cp313-cp313-win32.whl", hash = "sha256:99e42888bd69cb90865f80c3bc1b70b6a5434f394a40695ea536b14f251ad2b0", size = 577579, upload-time = "2026-12-23T05:03:38.084Z" },
+    { url = "https://files.pythonhosted.org/packages/d5/b7/a367adba7528f654204b65f9999eaef77b88e9dd5e34c82ef07a7cd98eb0/iminuit-2.34.0-cp313-cp313-win_amd64.whl", hash = "sha256:eb2a25ed9bb9e4ca961a4ba1a9445c0364ae71fd83365372767bfdf96ed98e47", size = 608572, upload-time = "2026-12-23T05:03:39.949Z" },
+    { url = "https://files.pythonhosted.org/packages/2c/48/71b6a8e9a62fb0169e71ef87f049aed07792997749c6ca10e07337fabe20/iminuit-2.34.0-cp313-cp313-win_arm64.whl", hash = "sha256:3b0e0dac5fa6eae292e72c935eb9bdca46885d6bab577a7883273a7b47ed339c", size = 790343, upload-time = "2026-12-23T05:03:41.193Z" },
+    { url = "https://files.pythonhosted.org/packages/81/70/d77e841eb294a8daf90e8354f0ce021e4b0cedd74e4cafc710d9cc61b96f/iminuit-2.34.0-cp314-cp314-ios_13_0_arm64_iphoneos.whl", hash = "sha256:a19a1164d9468a5f2a963db1e2ba9c9266af3c8217a69d7865072c16e8beb8b9", size = 425845, upload-time = "2026-12-23T05:03:42.453Z" },
+    { url = "https://files.pythonhosted.org/packages/27/d5/8b658cc8c7f2ce1749df217d72512b0910d4cc4c115c4b9bd6310741f7a7/iminuit-2.34.0-cp314-cp314-ios_13_0_arm64_iphonesimulator.whl", hash = "sha256:9720e72cdcd5033a4c63d52ad75d68683304bce0a9b04be8712e95075635c8bf", size = 434324, upload-time = "2026-12-23T05:03:43.659Z" },
+    { url = "https://files.pythonhosted.org/packages/23/cb/ad8202469dd3ca2ba11bd1c58f09588feb4e7c7d371e3a85a528c674d9e6/iminuit-2.34.0-cp314-cp314-ios_13_0_x86_64_iphonesimulator.whl", hash = "sha256:c7d153b9a0a68e3da1a81dcd841f3a3fe911c0272829da14c656253887833230", size = 478953, upload-time = "2026-12-23T05:03:45.153Z" },
+    { url = "https://files.pythonhosted.org/packages/d6/f2/54dd3ad4af7d44fa4c3f76b91d73a97484187d319030b31bb14dac2de4af/iminuit-2.34.0-cp314-cp314-macosx_10_15_x86_64.whl", hash = "sha256:e6b783f054b5e76a3546895bb3e071aad93f0043e67708e457f98cb0a4719cc6", size = 479120, upload-time = "2026-12-23T05:03:46.545Z" },
+    { url = "https://files.pythonhosted.org/packages/74/4b/3fbc7ef523f47592620ed26abdbf8002b38a86f9210449f7103f55600d7e/iminuit-2.34.0-cp314-cp314-macosx_11_0_arm64.whl", hash = "sha256:5df97e710af4c6bf5f4d1b60534ce5df0d8240c4fd06187c6170ec36eee3c3e6", size = 434822, upload-time = "2026-12-23T05:03:47.87Z" },
+    { url = "https://files.pythonhosted.org/packages/da/6b/311f3aa52427f37062df9321a1a4a549abd386e3b6d4e2a9ef81e367db81/iminuit-2.34.0-cp314-cp314-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:9e01633183758b9386374d3d313027b555fae34c9da0c620e311550b0abb13e5", size = 454414, upload-time = "2026-12-23T05:03:49.153Z" },
+    { url = "https://files.pythonhosted.org/packages/ac/1c/e59957f6b7ed046d07fdc74e34206e408af95d53f7f9138382d0e61867bf/iminuit-2.34.0-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:e8069625264a0a74657bdc5e2b51c25bc5fbc77e1d35072a516041cb2e33115e", size = 491077, upload-time = "2026-12-23T05:03:50.532Z" },
+    { url = "https://files.pythonhosted.org/packages/60/8a/bc58195d44cfac7c797f7cfa26350cc98686f3c35132edaf6b9990649054/iminuit-2.34.0-cp314-cp314-musllinux_1_2_aarch64.whl", hash = "sha256:0444a1489e5c1bb01dc6ebdcc1ae7ea1bf9d384b1da97b75997f5867d48d5c1a", size = 1463288, upload-time = "2026-12-23T05:03:51.795Z" },
+    { url = "https://files.pythonhosted.org/packages/b1/bf/51ab75fe6ab9be624cf16d5432cb47daa0e98c00fd6c820a7dfa647e65cf/iminuit-2.34.0-cp314-cp314-musllinux_1_2_x86_64.whl", hash = "sha256:36794e79c4e11ec02fa01aab25164b8e0f6d9d604efe96bb94c67882207e7110", size = 1535202, upload-time = "2026-12-23T05:03:53.15Z" },
+    { url = "https://files.pythonhosted.org/packages/a4/5a/a1bcc2b573bde0bc08ef133606dbeb8ac474b8bb611db30bd1e8b9f6c8eb/iminuit-2.34.0-cp314-cp314-pyemscripten_2026_0_wasm32.whl", hash = "sha256:f97a5671a53dac3cd74dcb898599fe6c1ce252414e8582956985386341042b6a", size = 374330, upload-time = "2026-12-23T05:03:54.48Z" },
+    { url = "https://files.pythonhosted.org/packages/08/d1/8763f5ca57a131b2eb20b2970ca204483ba6e8647b936eafb0236ad71091/iminuit-2.34.0-cp314-cp314-win32.whl", hash = "sha256:be2f1089d6d94182c701c5d997cddea2bb2f747e67bb53cd0fcdbbfee8b19ccc", size = 588968, upload-time = "2026-12-23T05:03:55.844Z" },
+    { url = "https://files.pythonhosted.org/packages/8e/43/730bc22a13d0a3c14764105c9544054bb765ffac62ffc0d1992860240ad1/iminuit-2.34.0-cp314-cp314-win_amd64.whl", hash = "sha256:15c7d441ce9c35a32f276b8ac807826abcecd8d68256079355df9476cb4ea500", size = 624407, upload-time = "2026-12-23T05:03:57.425Z" },
+    { url = "https://files.pythonhosted.org/packages/4e/52/d094331508fb45d39278ea6e7e70db74d95c28325e15b8875718e3e9ceb0/iminuit-2.34.0-cp314-cp314-win_arm64.whl", hash = "sha256:f91067ae9f55406559714698de5b6085908007ad4aded495d2f52b70f970bd18", size = 812138, upload-time = "2026-12-23T05:03:58.841Z" },
+    { url = "https://files.pythonhosted.org/packages/08/b9/3be480700d9cf0d8dcb58ac3690c0419803a37d965a78dded560e11e152a/iminuit-2.34.0-cp314-cp314t-macosx_10_15_x86_64.whl", hash = "sha256:0d29dbb0ad04803d387a898184338f40ab5fda966d4baa52be3b66d40ad39f03", size = 497045, upload-time = "2026-12-23T05:04:00.502Z" },
+    { url = "https://files.pythonhosted.org/packages/bb/28/c9de394315de9000e8237f0917eb2c710d4b7c730aa2e8abb65ce305a658/iminuit-2.34.0-cp314-cp314t-macosx_11_0_arm64.whl", hash = "sha256:7932911d467fb06ad84ee44acf0294d7197dc46ad9b7f4d39c05d9491a2ed55c", size = 453889, upload-time = "2026-12-23T05:04:01.735Z" },
+    { url = "https://files.pythonhosted.org/packages/06/ca/94f45eda68c16c233883a61d3261a4170492584089a875b947c7e3385705/iminuit-2.34.0-cp314-cp314t-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:34e80d04e94d09a2aef7a3597fde12d5da88576ce4409ebd40e0c4bbe030bb50", size = 454969, upload-time = "2026-12-23T05:04:02.882Z" },
+    { url = "https://files.pythonhosted.org/packages/2a/85/78de84ad1ee4cc7cf0ae91a0073df2770c0199a99f00beeef78647a6a13d/iminuit-2.34.0-cp314-cp314t-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:3f7da9334c13a90b15d4e56c344f36c3a3a31d06aeb8160a84444935e810dd23", size = 493092, upload-time = "2026-12-23T05:04:04.091Z" },
+    { url = "https://files.pythonhosted.org/packages/09/94/c039df070c0a529996d70385e15f7512814a23cebbecca38b217e73071c9/iminuit-2.34.0-cp314-cp314t-musllinux_1_2_aarch64.whl", hash = "sha256:8a9daf2dec152944a3b98896ccbbf89c74c581642d49699fe07066bbb4945cb3", size = 1464515, upload-time = "2026-12-23T05:04:05.446Z" },
+    { url = "https://files.pythonhosted.org/packages/9e/15/627391490e00bea80ef85abe5e5b9a2100719e7b28b9b353b85fccae3eb3/iminuit-2.34.0-cp314-cp314t-musllinux_1_2_x86_64.whl", hash = "sha256:56deba54abdd314fad0d0dc5c37987a413c6cf510be96c453e9547f06b71a6b2", size = 1538169, upload-time = "2026-12-23T05:04:07.023Z" },
+    { url = "https://files.pythonhosted.org/packages/ab/4f/96b9b1a3bf3292f63a890038d821fa85fce0801cc398b6fa0de7add2274f/iminuit-2.34.0-cp314-cp314t-win_amd64.whl", hash = "sha256:428092f461c922f4359c3772b748ae1ac3892c7f2aa0c4015d976acf53b2d3bc", size = 636834, upload-time = "2026-12-23T05:04:08.553Z" },
+    { url = "https://files.pythonhosted.org/packages/a8/27/099eb16db7be3953c00a8941c63346727f8490b12740bb962fe6c8150675/iminuit-2.34.0-cp314-cp314t-win_arm64.whl", hash = "sha256:89e89b6d96968d3669b4a865c91a8fc50263eafc19c5aca459e2a028d7d0eeec", size = 821859, upload-time = "2026-12-23T05:04:09.923Z" },
+    { url = "https://files.pythonhosted.org/packages/04/53/65a100467cd8d0523e077c8181c745eccb6090704afb24bc27199259d6db/iminuit-2.34.0-cp315-cp315-ios_13_0_arm64_iphoneos.whl", hash = "sha256:c7f2a52def0239ef900ba2ebe07af07ccd8e1c2f20c43effa4a3497eb6de9773", size = 425852, upload-time = "2026-12-23T05:04:11.517Z" },
+    { url = "https://files.pythonhosted.org/packages/17/6c/ee48717bd7004b763666a52685f34365dadb5c57009ca472540f801f3467/iminuit-2.34.0-cp315-cp315-ios_13_0_arm64_iphonesimulator.whl", hash = "sha256:53f6241cc2d01cc87b1a6ec6715a5c08fcd27a8c16372c510feda1f57949573b", size = 434324, upload-time = "2026-12-23T05:04:12.859Z" },
+    { url = "https://files.pythonhosted.org/packages/4c/6d/b494d5099bdf7e0ab5aca6d7c8b1e9e8b6a49c806a5e0cefda88ee2871b6/iminuit-2.34.0-cp315-cp315-ios_13_0_x86_64_iphonesimulator.whl", hash = "sha256:661116d52d9229af6c6b74c17ae65338e13977ba5d5d2d797c8aaa90fb8edd68", size = 478958, upload-time = "2026-12-23T05:04:14.057Z" },
+    { url = "https://files.pythonhosted.org/packages/eb/86/c19c5027b7dc8d8cebfc868114df66463eac62733f3898fedcb4830923a4/iminuit-2.34.0-cp315-cp315-macosx_10_15_x86_64.whl", hash = "sha256:2e2cb9cfd7129eee2e3fbcbb7ec178599d0d4876783c6457463756c1eea66873", size = 479122, upload-time = "2026-12-23T05:04:15.407Z" },
+    { url = "https://files.pythonhosted.org/packages/a9/79/3d37a541e6fb8d8bf841e56f8f344b5bc08f7b4524b9737b1f844764578e/iminuit-2.34.0-cp315-cp315-macosx_11_0_arm64.whl", hash = "sha256:4788f319b6ff81f49a1ba2d31358568d17c582b41eb5f19654e3745e73bba5b6", size = 434828, upload-time = "2026-12-23T05:04:16.691Z" },
+    { url = "https://files.pythonhosted.org/packages/d0/cc/519927a6a0e9ceff7ccead4d6595fb4979a166951c05af112c142c52df81/iminuit-2.34.0-cp315-cp315-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:5ab7240dcc4637c954b66341d854b9d8158a4168a6cd06c5e5234adcf32790f7", size = 454415, upload-time = "2026-12-23T05:04:17.983Z" },
+    { url = "https://files.pythonhosted.org/packages/e4/79/603af1363a7c68ceb624926932d236a6377858a5d922579e6d98a43e56c1/iminuit-2.34.0-cp315-cp315-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:166bf1ef654eebf5aab012c8efa6511cb07515a009483563c185ce160c37525d", size = 491078, upload-time = "2026-12-23T05:04:19.363Z" },
+    { url = "https://files.pythonhosted.org/packages/1c/d4/5e50201a19c13c5f7097b88007ea4ea631afe2a0ef3bea0b2b34226ba300/iminuit-2.34.0-cp315-cp315-musllinux_1_2_aarch64.whl", hash = "sha256:7059e498e6b4a65dfb45fa674027f89f98f4f30999547aee4771d90be787054d", size = 1463290, upload-time = "2026-12-23T05:04:20.6Z" },
+    { url = "https://files.pythonhosted.org/packages/47/ab/51a3a34c4b563a3ecf1ffccbd4118b15b4d369dcab5bbb655bc3485af480/iminuit-2.34.0-cp315-cp315-musllinux_1_2_x86_64.whl", hash = "sha256:da15f092d1a04edffc5b6594fa8dc71b87af02937497266edea398aea7b49b08", size = 1535204, upload-time = "2026-12-23T05:04:21.889Z" },
+    { url = "https://files.pythonhosted.org/packages/50/fd/d112a16464bcb16ba548b7f0641769345e0eeb498c51c2a6fa7b34aa3823/iminuit-2.34.0-cp315-cp315-pyemscripten_2026_5_wasm32.whl", hash = "sha256:8a474dd1602b97ed71a12c91e41ceb228ffffaad523e5b6f786d739da2b8786d", size = 374058, upload-time = "2026-12-23T05:04:23.628Z" },
+    { url = "https://files.pythonhosted.org/packages/67/52/344f59271eac269e753c230c19e5fa14f1b982e87671a6277360cd2e6f79/iminuit-2.34.0-cp315-cp315-win32.whl", hash = "sha256:1e025500ebe7d6a12028a62c437e83f17db6794ac07c4ca4c208f4179cef3d2b", size = 589506, upload-time = "2026-12-23T05:04:25.235Z" },
+    { url = "https://files.pythonhosted.org/packages/38/28/c5c5c821767c5c917c4ee958101b22bbcd0869f9f3b6777d3c9a5948cfeb/iminuit-2.34.0-cp315-cp315-win_amd64.whl", hash = "sha256:b43bda97ae062629bfd2ea9ff24eda6888b41a2843b6414df325adbf40cffce5", size = 624372, upload-time = "2026-12-23T05:04:26.533Z" },
+    { url = "https://files.pythonhosted.org/packages/d0/ee/9596833b71e5f768ec76f005519bf6b6f6d8f16b5b4947ad466312a0bd36/iminuit-2.34.0-cp315-cp315-win_arm64.whl", hash = "sha256:a8808bdc2f1e5881bcb75ac6c3ec38d43d6a7b411a668e8c08e5138977e02beb", size = 812146, upload-time = "2026-12-23T05:04:27.762Z" },
+    { url = "https://files.pythonhosted.org/packages/07/e7/5d88fa729657fea447f6e9f8423dca746793bb45cd33e61d7d522dffcba3/iminuit-2.34.0-cp315-cp315t-macosx_10_15_x86_64.whl", hash = "sha256:c2aeb8c416590f65116da67baada071e5f3b4bc0c0c5c426b2dc2aa392bc2862", size = 497010, upload-time = "2026-12-23T05:04:28.979Z" },
+    { url = "https://files.pythonhosted.org/packages/09/f3/6c6140584e799a789b9c13ed512bc708b5bf47dc92a82d935300def910e5/iminuit-2.34.0-cp315-cp315t-macosx_11_0_arm64.whl", hash = "sha256:40c01682ed908c53b2f07f6b8d5de363bc77cf26a3df25b814cefcc41ff7c9a9", size = 453866, upload-time = "2026-12-23T05:04:30.161Z" },
+    { url = "https://files.pythonhosted.org/packages/e4/83/661ea3f131beb2132212b4e6361619b6d7ac6d51d5f216a1bd1c79377b3b/iminuit-2.34.0-cp315-cp315t-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:5705cec6491a7e85361572ee9a4b7fd0c4a430475aa96da0a595efe86121a6b8", size = 457429, upload-time = "2026-12-23T05:04:31.333Z" },
+    { url = "https://files.pythonhosted.org/packages/b6/2b/f1d5c823dd60f79030822d1f685f424aab91e767defc687f8e2a0049a963/iminuit-2.34.0-cp315-cp315t-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:754f744e2a227de35e659a8e085edba7a2c4a5197105adc4926adc0e1cd98fc3", size = 494778, upload-time = "2026-12-23T05:04:32.637Z" },
+    { url = "https://files.pythonhosted.org/packages/0b/cf/ffcf97d9db2c442a487dc8d02222c69d3fd96bd9b9f1acdaa68dbd485158/iminuit-2.34.0-cp315-cp315t-musllinux_1_2_aarch64.whl", hash = "sha256:2b4d095c6225a2b9db514a4e0af0e6a1893b820b7b1f407e0d3cc599fd5dead7", size = 1466481, upload-time = "2026-12-23T05:04:34.053Z" },
+    { url = "https://files.pythonhosted.org/packages/88/fa/40a11d7ea12781bb339126bf703cebcea5c8d2f87176a9846f634583c5c4/iminuit-2.34.0-cp315-cp315t-musllinux_1_2_x86_64.whl", hash = "sha256:9c2e91230dd8e28775941960bd9eac0da9b0f250f73f787aade3431e6feb334f", size = 1540657, upload-time = "2026-12-23T05:04:35.513Z" },
+    { url = "https://files.pythonhosted.org/packages/8a/86/a326df15793afadbc6524f8d5f4711afd4c951d0cf468538c7e4222eccd1/iminuit-2.34.0-cp315-cp315t-win_amd64.whl", hash = "sha256:593019f353e754d46e21a756b0c834f024199246360bb2aad20c4038107be8d8", size = 636766, upload-time = "2026-12-23T05:04:36.788Z" },
+    { url = "https://files.pythonhosted.org/packages/09/25/cb29a8d5e19262b4afa28ba1421248a92e91dfd720891abef21f4be1d42f/iminuit-2.34.0-cp315-cp315t-win_arm64.whl", hash = "sha256:75f159a3e3d4bfb38c8b237c0fa38906e3c13e3d646617df0357f3d41043b113", size = 821902, upload-time = "2026-12-23T05:04:38.089Z" },
 ]
 
 [[package]]
@@ -1525,10 +1525,10 @@ version = "0.10.2"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.11.5' and python_full_version < '3.12' and sys_platform == 'win32'",
-    "python_full_version < '3.11.5' and sys_platform == 'win32'",
     "python_full_version >= '3.11.5' and python_full_version < '3.12' and sys_platform == 'emscripten'",
-    "python_full_version < '3.11.5' and sys_platform == 'emscripten'",
     "python_full_version >= '3.11.5' and python_full_version < '3.12' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version < '3.11.5' and sys_platform == 'win32'",
+    "python_full_version < '3.11.5' and sys_platform == 'emscripten'",
     "python_full_version < '3.11.5' and sys_platform != 'emscripten' and sys_platform != 'win32'",
 ]
 dependencies = [
@@ -1549,16 +1549,16 @@ version = "0.12.1"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.15' and sys_platform == 'win32'",
-    "python_full_version == '3.14.*' and sys_platform == 'win32'",
     "python_full_version >= '3.15' and sys_platform == 'emscripten'",
-    "python_full_version == '3.14.*' and sys_platform == 'emscripten'",
     "python_full_version >= '3.15' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version == '3.14.*' and sys_platform == 'win32'",
+    "python_full_version == '3.14.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.14.*' and sys_platform != 'emscripten' and sys_platform != 'win32'",
     "python_full_version == '3.13.*' and sys_platform == 'win32'",
-    "python_full_version == '3.12.*' and sys_platform == 'win32'",
     "python_full_version == '3.13.*' and sys_platform == 'emscripten'",
-    "python_full_version == '3.12.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.13.*' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version == '3.12.*' and sys_platform == 'win32'",
+    "python_full_version == '3.12.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.12.*' and sys_platform != 'emscripten' and sys_platform != 'win32'",
 ]
 dependencies = [
@@ -1579,10 +1579,10 @@ version = "0.10.2"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.11.5' and python_full_version < '3.12' and sys_platform == 'win32'",
-    "python_full_version < '3.11.5' and sys_platform == 'win32'",
     "python_full_version >= '3.11.5' and python_full_version < '3.12' and sys_platform == 'emscripten'",
-    "python_full_version < '3.11.5' and sys_platform == 'emscripten'",
     "python_full_version >= '3.11.5' and python_full_version < '3.12' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version < '3.11.5' and sys_platform == 'win32'",
+    "python_full_version < '3.11.5' and sys_platform == 'emscripten'",
     "python_full_version < '3.11.5' and sys_platform != 'emscripten' and sys_platform != 'win32'",
 ]
 dependencies = [
@@ -1621,16 +1621,16 @@ version = "0.12.1"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.15' and sys_platform == 'win32'",
-    "python_full_version == '3.14.*' and sys_platform == 'win32'",
     "python_full_version >= '3.15' and sys_platform == 'emscripten'",
-    "python_full_version == '3.14.*' and sys_platform == 'emscripten'",
     "python_full_version >= '3.15' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version == '3.14.*' and sys_platform == 'win32'",
+    "python_full_version == '3.14.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.14.*' and sys_platform != 'emscripten' and sys_platform != 'win32'",
     "python_full_version == '3.13.*' and sys_platform == 'win32'",
-    "python_full_version == '3.12.*' and sys_platform == 'win32'",
     "python_full_version == '3.13.*' and sys_platform == 'emscripten'",
-    "python_full_version == '3.12.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.13.*' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version == '3.12.*' and sys_platform == 'win32'",
+    "python_full_version == '3.12.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.12.*' and sys_platform != 'emscripten' and sys_platform != 'win32'",
 ]
 dependencies = [
@@ -2783,10 +2783,10 @@ version = "2.4.6"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.11.5' and python_full_version < '3.12' and sys_platform == 'win32'",
-    "python_full_version < '3.11.5' and sys_platform == 'win32'",
     "python_full_version >= '3.11.5' and python_full_version < '3.12' and sys_platform == 'emscripten'",
-    "python_full_version < '3.11.5' and sys_platform == 'emscripten'",
     "python_full_version >= '3.11.5' and python_full_version < '3.12' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version < '3.11.5' and sys_platform == 'win32'",
+    "python_full_version < '3.11.5' and sys_platform == 'emscripten'",
     "python_full_version < '3.11.5' and sys_platform != 'emscripten' and sys_platform != 'win32'",
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/d0/ad/fed0499ce6a338d2a03ebae59cd15093910c8875328855781952abf6c2fe/numpy-2.4.6.tar.gz", hash = "sha256:f3a3570c4a2a16746ac2c31a7c7c7b0c186b95ce902e33db6f28094ed7387dda", size = 20735807, upload-time = "2026-05-18T23:37:14.07Z" }
@@ -2870,16 +2870,16 @@ version = "2.5.5"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.15' and sys_platform == 'win32'",
-    "python_full_version == '3.14.*' and sys_platform == 'win32'",
     "python_full_version >= '3.15' and sys_platform == 'emscripten'",
-    "python_full_version == '3.14.*' and sys_platform == 'emscripten'",
     "python_full_version >= '3.15' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version == '3.14.*' and sys_platform == 'win32'",
+    "python_full_version == '3.14.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.14.*' and sys_platform != 'emscripten' and sys_platform != 'win32'",
     "python_full_version == '3.13.*' and sys_platform == 'win32'",
-    "python_full_version == '3.12.*' and sys_platform == 'win32'",
     "python_full_version == '3.13.*' and sys_platform == 'emscripten'",
-    "python_full_version == '3.12.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.13.*' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version == '3.12.*' and sys_platform == 'win32'",
+    "python_full_version == '3.12.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.12.*' and sys_platform != 'emscripten' and sys_platform != 'win32'",
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/4e/3a/8770c288c47f0b5c2a786d3c20e79f66fd245f2d42cd232d7cd5e00e83e5/numpy-2.5.5.tar.gz", hash = "sha256:5cddc243c75114ba845f01b1f87aca1572dbf7b6c2d88636ed3e1d2bccd7f1bf", size = 20873892, upload-time = "2026-11-15T21:32:28.607Z" }
@@ -4194,10 +4194,10 @@ version = "1.17.1"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.11.5' and python_full_version < '3.12' and sys_platform == 'win32'",
-    "python_full_version < '3.11.5' and sys_platform == 'win32'",
     "python_full_version >= '3.11.5' and python_full_version < '3.12' and sys_platform == 'emscripten'",
-    "python_full_version < '3.11.5' and sys_platform == 'emscripten'",
     "python_full_version >= '3.11.5' and python_full_version < '3.12' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version < '3.11.5' and sys_platform == 'win32'",
+    "python_full_version < '3.11.5' and sys_platform == 'emscripten'",
     "python_full_version < '3.11.5' and sys_platform != 'emscripten' and sys_platform != 'win32'",
 ]
 dependencies = [
@@ -4273,16 +4273,16 @@ version = "1.18.1"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.15' and sys_platform == 'win32'",
-    "python_full_version == '3.14.*' and sys_platform == 'win32'",
     "python_full_version >= '3.15' and sys_platform == 'emscripten'",
-    "python_full_version == '3.14.*' and sys_platform == 'emscripten'",
     "python_full_version >= '3.15' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version == '3.14.*' and sys_platform == 'win32'",
+    "python_full_version == '3.14.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.14.*' and sys_platform != 'emscripten' and sys_platform != 'win32'",
     "python_full_version == '3.13.*' and sys_platform == 'win32'",
-    "python_full_version == '3.12.*' and sys_platform == 'win32'",
     "python_full_version == '3.13.*' and sys_platform == 'emscripten'",
-    "python_full_version == '3.12.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.13.*' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version == '3.12.*' and sys_platform == 'win32'",
+    "python_full_version == '3.12.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.12.*' and sys_platform != 'emscripten' and sys_platform != 'win32'",
 ]
 dependencies = [
@@ -4417,16 +4417,16 @@ version = "4.1.5"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.15' and sys_platform == 'win32'",
-    "python_full_version == '3.14.*' and sys_platform == 'win32'",
     "python_full_version >= '3.15' and sys_platform == 'emscripten'",
-    "python_full_version == '3.14.*' and sys_platform == 'emscripten'",
     "python_full_version >= '3.15' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version == '3.14.*' and sys_platform == 'win32'",
+    "python_full_version == '3.14.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.14.*' and sys_platform != 'emscripten' and sys_platform != 'win32'",
     "python_full_version == '3.13.*' and sys_platform == 'win32'",
-    "python_full_version == '3.12.*' and sys_platform == 'win32'",
     "python_full_version == '3.13.*' and sys_platform == 'emscripten'",
-    "python_full_version == '3.12.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.13.*' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version == '3.12.*' and sys_platform == 'win32'",
+    "python_full_version == '3.12.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.12.*' and sys_platform != 'emscripten' and sys_platform != 'win32'",
     "python_full_version >= '3.11.5' and python_full_version < '3.12' and sys_platform == 'win32'",
     "python_full_version >= '3.11.5' and python_full_version < '3.12' and sys_platform == 'emscripten'",
@@ -4443,10 +4443,10 @@ version = "9.0.4"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.11.5' and python_full_version < '3.12' and sys_platform == 'win32'",
-    "python_full_version < '3.11.5' and sys_platform == 'win32'",
     "python_full_version >= '3.11.5' and python_full_version < '3.12' and sys_platform == 'emscripten'",
-    "python_full_version < '3.11.5' and sys_platform == 'emscripten'",
     "python_full_version >= '3.11.5' and python_full_version < '3.12' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version < '3.11.5' and sys_platform == 'win32'",
+    "python_full_version < '3.11.5' and sys_platform == 'emscripten'",
     "python_full_version < '3.11.5' and sys_platform != 'emscripten' and sys_platform != 'win32'",
 ]
 dependencies = [
@@ -4512,10 +4512,10 @@ version = "9.2.0"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.15' and sys_platform == 'win32'",
-    "python_full_version == '3.14.*' and sys_platform == 'win32'",
     "python_full_version >= '3.15' and sys_platform == 'emscripten'",
-    "python_full_version == '3.14.*' and sys_platform == 'emscripten'",
     "python_full_version >= '3.15' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version == '3.14.*' and sys_platform == 'win32'",
+    "python_full_version == '3.14.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.14.*' and sys_platform != 'emscripten' and sys_platform != 'win32'",
     "python_full_version == '3.13.*' and sys_platform == 'win32'",
     "python_full_version == '3.13.*' and sys_platform == 'emscripten'",
@@ -5141,7 +5141,7 @@ types = [
 requires-dist = [
     { name = "ampform", extras = ["viz"], marker = "extra == 'pwa'", specifier = ">=0.12.0" },
     { name = "attrs", specifier = ">=20.1.0" },
-    { name = "iminuit", specifier = ">=2.0" },
+    { name = "iminuit", specifier = ">=2.34" },
     { name = "jax", marker = "extra == 'jax'" },
     { name = "jaxlib", marker = "extra == 'jax'" },
     { name = "numba", marker = "extra == 'numba'" },
