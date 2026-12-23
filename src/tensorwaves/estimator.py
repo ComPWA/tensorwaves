@@ -3,15 +3,15 @@
 All estimators have to implement the `.Estimator` interface.
 
 On the JAX and TensorFlow backends, estimators keep the data as it was at construction.
-On the JAX backend, they also JIT-compile their analytic gradient. Estimators of the
-same type share the compiled gradient if their functions are the same or derived from
-each other through `~.ParametrizedFunction.with_parameters`.
+On the JAX backend, they also JIT-compile their analytic gradient and Hessian.
+Estimators of the same type share the compiled derivatives if their functions are the
+same or derived from each other through `~.ParametrizedFunction.with_parameters`.
 """
 
 from __future__ import annotations
 
 from functools import cache
-from typing import TYPE_CHECKING, Literal, get_args, overload
+from typing import TYPE_CHECKING, Any, Literal, get_args, overload
 
 import numpy as np
 
@@ -32,7 +32,7 @@ from tensorwaves.interface import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Mapping
+    from collections.abc import Callable, Hashable, Iterable, Mapping
 
     import sympy as sp
 
@@ -275,15 +275,7 @@ def _create_gradient(
     function: ParametrizedFunction[DataSample, FloatArray],
     backend: EstimatorBackend,
 ) -> Callable[..., dict[str, ParameterValue]]:
-    """Create a JIT-compiled gradient of an estimator core, w.r.t. its parameters.
-
-    The compiled gradient is stored on the function object, so that it is reused by
-    every estimator for that function and for functions derived from it through
-    `~.ParametrizedFunction.with_parameters`. It refers back to the function, so that
-    both are released by the garbage collector once these functions are no longer in
-    use. The default parameter values are runtime arguments, because derived functions
-    differ in them.
-    """
+    """Create a JIT-compiled gradient of an estimator core, w.r.t. its parameters."""
     if backend != "jax":
 
         def raise_gradient_not_implemented(
@@ -295,25 +287,18 @@ def _create_gradient(
 
         return raise_gradient_not_implemented
 
-    compilation_cache = getattr(function, "_compilation_cache", None)
-    if compilation_cache is None:
-        compilation_cache = {}
-    if create_core not in compilation_cache:
-        core = create_core(backend)
-
-        def estimator(
-            parameters: Mapping[str, ParameterValue],
-            default_parameters: Mapping[str, ParameterValue],
-            *data_args: DataSample | Array | float | None,
-        ) -> float:
-            all_parameters = {**default_parameters, **parameters}
-            return core(lambda data: function(data, all_parameters), *data_args)
-
+    def compile_gradient() -> Callable:
         initialize("jax")
         import jax  # ruff:ignore[import-outside-top-level]
 
-        compilation_cache[create_core] = jax.jit(jax.grad(estimator))
-    compiled_gradient = compilation_cache[create_core]
+        intensity = function
+        if jax.default_backend() == "cpu":
+            intensity = _separate_backward_pass(function)
+        return jax.jit(jax.grad(_create_objective(create_core, intensity, backend)))
+
+    compiled_gradient = _get_or_compile(
+        function, key=(create_core, "gradient"), compile_function=compile_gradient
+    )
 
     def gradient(
         parameters: Mapping[str, ParameterValue],
@@ -327,20 +312,181 @@ def _create_gradient(
     return gradient
 
 
+def _separate_backward_pass(function: Callable[..., Array], /) -> Callable[..., Array]:
+    """Prevent XLA from fusing the forward and backward pass of a function.
+
+    When XLA fuses the two passes of a large amplitude model, it recomputes intermediate
+    results of the forward pass in many places of the backward pass. The barrier makes
+    it compute them once, which is faster on a CPU. On a GPU, it is faster to recompute
+    them than to store them. The returned function supports reverse-mode differentiation
+    with respect to the parameters only.
+    """
+    import jax  # ruff:ignore[import-outside-top-level]
+
+    @jax.custom_vjp
+    def separated(data: DataSample, parameters: Mapping[str, ParameterValue]) -> Array:
+        return function(data, parameters)
+
+    def forward(
+        data: DataSample, parameters: Mapping[str, ParameterValue]
+    ) -> tuple[Array, Callable]:
+        return jax.lax.optimization_barrier(
+            jax.vjp(lambda p: function(data, p), parameters)
+        )
+
+    def backward(pull_back: Callable, cotangent: Array) -> tuple[None, dict]:
+        return None, *pull_back(cotangent)
+
+    separated.defvjp(forward, backward)  # cspell:ignore defvjp
+    return separated
+
+
+def _create_hessian(
+    create_core: Callable[[EstimatorBackend], Callable],
+    /,
+    function: ParametrizedFunction[DataSample, FloatArray],
+    backend: EstimatorBackend,
+    chunk_size: int | None = None,
+) -> Callable[..., FloatArray]:
+    """Create a JIT-compiled Hessian of an estimator core, see `.Estimator.hessian`."""
+    if chunk_size is not None and chunk_size < 1:
+        msg = f"Hessian chunk size has to be at least 1, got {chunk_size}"
+        raise ValueError(msg)
+    if backend != "jax":
+
+        def raise_hessian_not_implemented(
+            parameters: Mapping[str, ParameterValue],
+            *data_args: DataSample | Array | float | None,
+        ) -> FloatArray:
+            msg = f"Hessian not implemented for back-end {backend}."
+            raise NotImplementedError(msg)
+
+        return raise_hessian_not_implemented
+
+    def compile_hessian() -> Callable:
+        initialize("jax")
+        import jax  # ruff:ignore[import-outside-top-level]
+
+        objective = _create_objective(create_core, function, backend)
+
+        def real_objective(
+            coordinates: Array,
+            is_complex: tuple[tuple[str, bool], ...],
+            default_parameters: Mapping[str, ParameterValue],
+            *data_args: DataSample | Array | float | None,
+        ) -> float:
+            values = iter(coordinates)
+            parameters = {
+                name: next(values) + 1j * next(values) if complex_ else next(values)
+                for name, complex_ in is_complex
+            }
+            return objective(parameters, default_parameters, *data_args)
+
+        if chunk_size is None:
+            # cspell:ignore argnums
+            return jax.jit(jax.hessian(real_objective), static_argnums=1)
+        return jax.jit(_chunk_hessian(real_objective, chunk_size), static_argnums=1)
+
+    compiled_hessian = _get_or_compile(
+        function,
+        key=(create_core, "hessian", chunk_size),
+        compile_function=compile_hessian,
+    )
+
+    def hessian(
+        parameters: Mapping[str, ParameterValue],
+        *data_args: DataSample | Array | float | None,
+    ) -> FloatArray:
+        _validate_scalar_parameters(parameters)
+        coordinates: list[float] = []
+        for value in parameters.values():
+            if np.iscomplexobj(value):  # cspell:ignore iscomplexobj
+                coordinates += [value.real, value.imag]
+            else:
+                coordinates.append(value.real)
+        is_complex = tuple((k, np.iscomplexobj(v)) for k, v in parameters.items())
+        return compiled_hessian(
+            np.array(coordinates, dtype=float),
+            is_complex,
+            function.parameters,
+            *data_args,
+        )
+
+    return hessian
+
+
+def _chunk_hessian(objective: Callable[..., float], chunk_size: int) -> Callable:
+    """Create a Hessian that is computed for a limited number of columns at a time.
+
+    `jax.hessian` pushes all unit vectors through the gradient at once, so that its
+    memory grows with the number of parameters. Here, each column is a forward
+    derivative of the gradient along one unit vector and the columns are computed in
+    batches of ``chunk_size``.
+    """
+    import jax  # ruff:ignore[import-outside-top-level]
+
+    def hessian(coordinates: Array, *args: Any) -> Array:
+        gradient = jax.grad(lambda x: objective(x, *args))
+        return jax.lax.map(
+            lambda tangent: jax.jvp(gradient, (coordinates,), (tangent,))[1],
+            jax.numpy.eye(coordinates.shape[0], dtype=coordinates.dtype),
+            batch_size=chunk_size,
+        )
+
+    return hessian
+
+
+def _create_objective(
+    create_core: Callable[[EstimatorBackend], Callable],
+    function: Callable[..., Array],
+    backend: EstimatorBackend,
+) -> Callable[..., float]:
+    core = create_core(backend)
+
+    def objective(
+        parameters: Mapping[str, ParameterValue],
+        default_parameters: Mapping[str, ParameterValue],
+        *data_args: DataSample | Array | float | None,
+    ) -> float:
+        all_parameters = {**default_parameters, **parameters}
+        return core(lambda data: function(data, all_parameters), *data_args)
+
+    return objective
+
+
+def _get_or_compile(
+    function: ParametrizedFunction, key: Hashable, compile_function: Callable
+) -> Callable:
+    """Get a compiled derivative from the function object or store it there.
+
+    Derivatives are reused by every estimator for that function and for functions
+    derived from it through `~.ParametrizedFunction.with_parameters`. They refer back to
+    the function, so that both are released by the garbage collector once these
+    functions are no longer in use. The default parameter values are runtime arguments,
+    because derived functions differ in them.
+    """
+    compilation_cache = getattr(function, "_compilation_cache", None)
+    if compilation_cache is None:
+        return compile_function()
+    if key not in compilation_cache:
+        compilation_cache[key] = compile_function()
+    return compilation_cache[key]
+
+
 def _validate_scalar_parameters(parameters: Mapping[str, ParameterType], /) -> None:
-    """Check that a gradient is requested for a single parameter point.
+    """Check that derivatives are requested for a single parameter point.
 
     >>> _validate_scalar_parameters({"a": 1.0, "b": np.array(2.0)})
     >>> _validate_scalar_parameters({"a": 1.0, "b": np.array([2.0, 3.0])})
     Traceback (most recent call last):
         ...
-    ValueError: Gradients can only be computed for scalar parameter values, but got arrays for b
+    ValueError: Derivatives can only be computed for scalar parameter values, but got arrays for b
     """
     array_names = [name for name, value in parameters.items() if np.ndim(value) > 0]
     if array_names:
         msg = (
-            "Gradients can only be computed for scalar parameter values, but got arrays"
-            f" for {', '.join(array_names)}"
+            "Derivatives can only be computed for scalar parameter values, but got"
+            f" arrays for {', '.join(array_names)}"
         )
         raise ValueError(msg)
 
@@ -392,21 +538,27 @@ class ChiSquared(Estimator):
     :param backend: Computational backend with which to compute the sum
         :math:`\sum_{i=1}^n`. By default, this is the backend of the ``function``, if it
         has a ``backend`` attribute, or NumPy otherwise.
+    :param hessian_chunk_size: Number of columns of the :meth:`hessian` to compute at a
+        time. By default, all columns are computed at once, which is fastest, but takes
+        an amount of memory that grows with the number of parameters. A small chunk size
+        limits the memory to a few times that of the :meth:`gradient`.
 
-    See :mod:`tensorwaves.estimator` for how data and gradients are handled with JAX.
+    See :mod:`tensorwaves.estimator` for how each backend handles data and derivatives.
 
     .. seealso::
 
         :doc:`/usage/chi-squared`
     """
 
-    def __init__(
+    def __init__(  # ruff:ignore[too-many-parameters]
         self,
         function: ParametrizedFunction[DataSample, FloatArray],
         domain: DataSample,
         observed_values: Array,
         weights: Array | None = None,
         backend: EstimatorBackend | None = None,
+        *,
+        hessian_chunk_size: int | None = None,
     ) -> None:
         backend = _determine_backend(function, backend)
         self.__domain = _convert_arrays_to_backend(
@@ -423,6 +575,9 @@ class ChiSquared(Estimator):
         self.__function = function
         self.__chi_squared = _create_chi_squared(backend)
         self.__gradient = _create_gradient(_create_chi_squared_core, function, backend)
+        self.__hessian = _create_hessian(
+            _create_chi_squared_core, function, backend, chunk_size=hessian_chunk_size
+        )
 
     @overload
     def __call__(self, parameters: Mapping[str, ParameterValue], /) -> float: ...
@@ -445,6 +600,14 @@ class ChiSquared(Estimator):
         self, parameters: Mapping[str, ParameterValue], /
     ) -> dict[str, ParameterValue]:
         return self.__gradient(
+            _coerce_parameter_types(parameters),
+            self.__domain,
+            self.__observed_values,
+            self.__weights,
+        )
+
+    def hessian(self, parameters: Mapping[str, ParameterValue], /) -> FloatArray:
+        return self.__hessian(
             _coerce_parameter_types(parameters),
             self.__domain,
             self.__observed_values,
@@ -484,8 +647,12 @@ class UnbinnedNLL(Estimator):
     :param backend: The computational back-end with which the sums and averages should
         be computed. By default, this is the backend of the ``function``, if it has a
         ``backend`` attribute, or NumPy otherwise.
+    :param hessian_chunk_size: Number of columns of the :meth:`hessian` to compute at a
+        time. By default, all columns are computed at once, which is fastest, but takes
+        an amount of memory that grows with the number of parameters. A small chunk size
+        limits the memory to a few times that of the :meth:`gradient`.
 
-    See :mod:`tensorwaves.estimator` for how data and gradients are handled with JAX.
+    See :mod:`tensorwaves.estimator` for how each backend handles data and derivatives.
 
     Arrays of parameter values are evaluated in a single call, for instance to propagate
     uncertainties over bootstrapped parameter values. Each array has the shape ``(p,)``
@@ -522,13 +689,15 @@ class UnbinnedNLL(Estimator):
         :doc:`/usage/unbinned-fit`
     """
 
-    def __init__(
+    def __init__(  # ruff:ignore[too-many-parameters]
         self,
         function: ParametrizedFunction[DataSample, FloatArray],
         data: DataSample,
         phsp: DataSample,
         phsp_volume: float = 1.0,
         backend: EstimatorBackend | None = None,
+        *,
+        hessian_chunk_size: int | None = None,
     ) -> None:
         backend = _determine_backend(function, backend)
         self.__n_events = get_number_of_events(data)
@@ -547,6 +716,9 @@ class UnbinnedNLL(Estimator):
         self.__function = function
         self.__unbinned_nll = _create_unbinned_nll(backend)
         self.__gradient = _create_gradient(_create_unbinned_nll_core, function, backend)
+        self.__hessian = _create_hessian(
+            _create_unbinned_nll_core, function, backend, chunk_size=hessian_chunk_size
+        )
 
     @overload
     def __call__(self, parameters: Mapping[str, ParameterValue], /) -> float: ...
@@ -573,6 +745,15 @@ class UnbinnedNLL(Estimator):
         self, parameters: Mapping[str, ParameterValue], /
     ) -> dict[str, ParameterValue]:
         return self.__gradient(
+            _coerce_parameter_types(parameters),
+            self.__data,
+            self.__phsp,
+            self.__phsp_weights,
+            self.__phsp_volume,
+        )
+
+    def hessian(self, parameters: Mapping[str, ParameterValue], /) -> FloatArray:
+        return self.__hessian(
             _coerce_parameter_types(parameters),
             self.__data,
             self.__phsp,
