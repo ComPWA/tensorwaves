@@ -2,10 +2,10 @@
 
 All estimators have to implement the `.Estimator` interface.
 
-On the JAX backend, estimators keep the data as it was at construction and JIT-compile
-their analytic gradient. Estimators of the same type share the compiled gradient if
-their functions are the same or derived from each other through
-`~.ParametrizedFunction.with_parameters`.
+On the JAX and TensorFlow backends, estimators keep the data as it was at construction.
+On the JAX backend, they also JIT-compile their analytic gradient. Estimators of the
+same type share the compiled gradient if their functions are the same or derived from
+each other through `~.ParametrizedFunction.with_parameters`.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ import numpy as np
 from tensorwaves.config import initialize
 from tensorwaves.data._data_sample import get_number_of_events
 from tensorwaves.data.transform import SympyDataTransformer
-from tensorwaves.function._backend import find_function, jit_compile
+from tensorwaves.function._backend import find_function, get_jit_compile_decorator
 from tensorwaves.function.sympy import create_parametrized_function, prepare_caching
 from tensorwaves.interface import (
     Array,
@@ -195,8 +195,8 @@ def gradient_creator(
 
 
 def _jit_compile(function: Callable, backend: EstimatorBackend) -> Callable:
-    if backend == "jax":
-        return jit_compile(backend)(function)
+    if backend in {"jax", "tensorflow"}:
+        return get_jit_compile_decorator(backend, use_jit=None)(function)
     return function
 
 
@@ -256,7 +256,7 @@ def _convert_arrays_to_backend(
     JIT-compiled estimator calls then do not pay a host-to-device transfer on every
     evaluation.
     """
-    if backend == "jax":
+    if backend in {"jax", "tensorflow"}:
         asarray = find_function("asarray", backend)
         return {key: asarray(array) for key, array in data.items()}
     return data
