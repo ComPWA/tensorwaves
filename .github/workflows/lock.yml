@@ -17,6 +17,6 @@ on:
 
 jobs:
   lock:
-    uses: ComPWA/actions/.github/workflows/lock.yml@588d066e5319c158d8ebc23b9699f19b7c68c641 # v4.2.2
+    uses: ComPWA/actions/.github/workflows/lock.yml@bab61e08d650c36af46e9eb5ce126902fbe32d41 # v4.2.3
     secrets:
       token: ${{ secrets.PAT }}

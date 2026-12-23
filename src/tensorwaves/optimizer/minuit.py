@@ -105,7 +105,7 @@ class Minuit2(Optimizer):
             return parameter_handler.flatten_gradient(grad)
 
         minuit = iminuit.Minuit(
-            wrapped_function,  # ty:ignore[invalid-argument-type]
+            wrapped_function,
             tuple(flattened_parameters.values()),
             grad=wrapped_gradient if self.__use_gradient else None,  # ty:ignore[invalid-argument-type]
             name=tuple(flattened_parameters),
