@@ -111,32 +111,51 @@ def _compile_tensorflow(
     :param allow_fallback: Run the function as a TensorFlow graph without XLA if XLA
         fails to compile it, for instance because it does not support an operation.
     """
-    try:
-        tf = _initialize_tensorflow()
-    except ImportError:  # pragma: no cover
-        raise_missing_module_error("tensorflow", extras_require="tf")
-    xla_function = tf.function(function, autograph=False, jit_compile=True)
-    graph_function = tf.function(function, autograph=False)
-    use_xla = True
+    implementation = _TensorFlowFunction(function, allow_fallback)
 
     @wraps(function)
     def compiled_function(*args: P.args, **kwargs: P.kwargs) -> T:
-        nonlocal use_xla
-        tensors = _convert_to_tensors(args)
-        if not use_xla:
-            return graph_function(*tensors, **kwargs)
-        try:
-            return xla_function(*tensors, **kwargs)
-        except (tf.errors.InvalidArgumentError, tf.errors.UnimplementedError) as error:
-            if not allow_fallback:
-                raise
-            result = graph_function(*tensors, **kwargs)  # raises if input is invalid
-            use_xla = False
-            msg = f"Running TensorFlow function without XLA, because: {error.message}"
-            warn(msg, category=UserWarning, stacklevel=2)
-            return result
+        return implementation(*args, **kwargs)
 
     return compiled_function
+
+
+class _TensorFlowFunction:
+    """Run a function with XLA, or as a TensorFlow graph if XLA cannot compile it."""
+
+    def __init__(self, function: Callable, allow_fallback: bool) -> None:
+        try:
+            self.__tf: Any = _initialize_tensorflow()
+        except ImportError:  # pragma: no cover
+            raise_missing_module_error("tensorflow", extras_require="tf")
+        self.__function = function
+        self.__allow_fallback = allow_fallback
+        self.__xla_function = self.__tf.function(
+            function, autograph=False, jit_compile=True
+        )
+        self.__graph_function = self.__tf.function(function, autograph=False)
+        self.__use_xla = True
+
+    def __reduce__(self) -> tuple:
+        """Leave out the compiled code, because it cannot be pickled."""
+        return type(self), (self.__function, self.__allow_fallback)
+
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        tensors = _convert_to_tensors(args)
+        if not self.__use_xla:
+            return self.__graph_function(*tensors, **kwargs)
+        errors = self.__tf.errors
+        try:
+            return self.__xla_function(*tensors, **kwargs)
+        except (errors.InvalidArgumentError, errors.UnimplementedError) as error:
+            if not self.__allow_fallback:
+                raise
+            # This raises an error as well if the input is invalid
+            result = self.__graph_function(*tensors, **kwargs)
+            self.__use_xla = False
+            msg = f"Running TensorFlow function without XLA, because: {error.message}"
+            warn(msg, category=UserWarning, stacklevel=3)
+            return result
 
 
 def _convert_to_tensors(args: Iterable[Any]) -> list[Any]:

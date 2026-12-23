@@ -1,8 +1,16 @@
+# ruff: file-ignore[suspicious-pickle-import, suspicious-pickle-usage]
+import operator
+import pickle
+
 import numpy as np
 import pytest
 import sympy as sp
 
-from tensorwaves.function._backend import find_function, get_jit_compile_decorator
+from tensorwaves.function._backend import (
+    _TensorFlowFunction,
+    find_function,
+    get_jit_compile_decorator,
+)
 from tensorwaves.function.sympy import create_parametrized_function
 
 
@@ -99,3 +107,10 @@ def describe_tensorflow_compilation():
         )
         assert compiled.dtype == eager.dtype
         np.testing.assert_allclose(compiled, eager, rtol=1e-5)
+
+    def it_can_be_pickled_after_compilation():
+        """Downstream packages cache functions to disk with :mod:`!cloudpickle`."""
+        function = _TensorFlowFunction(operator.pos, allow_fallback=True)
+        x = np.array([1.0, 2.0])
+        function(x)
+        np.testing.assert_allclose(pickle.loads(pickle.dumps(function))(x), x)
