@@ -123,6 +123,7 @@ test = [
     { include-group = "test-types" },
 ]
 test-types = [
+    "cloudpickle",
     "ipython",  # test _repr_pretty_
     "pytest",
     "pytest-mock",

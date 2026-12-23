@@ -3,12 +3,11 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Any, TypeVar
 
+import sympy as sp
 from sympy.printing.numpy import NumPyPrinter
 
 if TYPE_CHECKING:  # pragma: no cover
     from collections.abc import Callable, Iterable
-
-    import sympy as sp
 
 
 def _replace_module(mapping: dict[str, str], old: str, new: str) -> dict[str, str]:
@@ -33,6 +32,63 @@ class CustomNumPyPrinter(NumPyPrinter):
 class JaxPrinter(CustomNumPyPrinter):
     module_imports = {"jax": {"numpy as jnp"}}
     _module = "jnp"
+
+
+class NumbaPrinter(CustomNumPyPrinter):
+    """Print an expression as a function of scalars that Numba can compile.
+
+    The functions that are not available in NumPy are defined in
+    `tensorwaves.function._numba.get_kernel_functions`.
+    """
+
+    def _print_Pow(self, expr: sp.Pow, rational: bool = False) -> str:  # ruff:ignore[non-lowercase-function-name]
+        """Avoid the generic power function, which is slow for complex numbers."""
+        base, exponent = expr.args
+        if isinstance(base, sp.Abs) and exponent == 2:  # ruff:ignore[magic-value-comparison]
+            return f"absolute_square({self._print(base.args[0])})"
+        integer_exponent = _to_integer(exponent)
+        if integer_exponent is None:
+            return super()._print_Pow(expr, rational=rational)
+        power = abs(integer_exponent)
+        if power == 0:
+            return "1.0"
+        code = self._print(base)
+        code = f"positive_integer_power({code}, {power})" if power > 1 else f"({code})"
+        return f"(1/{code})" if integer_exponent < 0 else code
+
+    def _print_Piecewise(self, expr: sp.Piecewise) -> str:  # ruff:ignore[non-lowercase-function-name]
+        code = "nan"
+        for value, condition in reversed(expr.args):  # ty:ignore[not-iterable]
+            value_code = self._print(value)
+            if condition == True:  # ruff:ignore[true-false-comparison]
+                code = value_code
+            else:
+                code = f"({value_code} if {self._print(condition)} else {code})"
+        return f"({code})"
+
+    def _print_And(self, expr: sp.And) -> str:  # ruff:ignore[non-lowercase-function-name]
+        return self.__join(" and ", expr.args)
+
+    def _print_Or(self, expr: sp.Or) -> str:  # ruff:ignore[non-lowercase-function-name]
+        return self.__join(" or ", expr.args)
+
+    def _print_Not(self, expr: sp.Not) -> str:  # ruff:ignore[non-lowercase-function-name]
+        return f"(not {self._print(expr.args[0])})"
+
+    def __join(self, operator: str, args: Iterable[sp.Basic]) -> str:
+        return f"({operator.join(self._print(arg) for arg in args)})"
+
+    def _print_Min(self, expr: sp.Min) -> str:  # ruff:ignore[non-lowercase-function-name]
+        return self.__nest("minimum", expr.args)
+
+    def _print_Max(self, expr: sp.Max) -> str:  # ruff:ignore[non-lowercase-function-name]
+        return self.__nest("maximum", expr.args)
+
+    def __nest(self, function: str, args: Iterable[sp.Basic]) -> str:
+        code, *remainder = map(self._print, args)
+        for arg in remainder:
+            code = f"{function}({code}, {arg})"
+        return code
 
 
 _T = TypeVar("_T")
@@ -93,12 +149,23 @@ class TensorflowPrinter(CustomNumPyPrinter):
         TensorFlow otherwise computes powers of complex numbers with logarithms and
         trigonometric functions, also if they are compiled with XLA.
         """
-        exponent = expr.exp
-        if exponent.is_Number and exponent.is_finite and exponent == int(exponent):
-            exponent = int(exponent)
-            if exponent not in {0, 1}:
-                return f"integer_power({self._print(expr.base)}, {exponent})"
-        return super()._print_Pow(expr, rational=rational)
+        exponent = _to_integer(expr.exp)
+        if exponent in {None, 0, 1}:
+            return super()._print_Pow(expr, rational=rational)
+        return f"integer_power({self._print(expr.base)}, {exponent})"
+
+
+def _to_integer(exponent: sp.Basic) -> int | None:
+    """Convert an exponent to an `int` if SymPy considers it equal to an integer.
+
+    >>> _to_integer(sp.Integer(-2))
+    -2
+    >>> _to_integer(sp.Rational(1, 2)), _to_integer(sp.Symbol("n", integer=True))
+    (None, None)
+    """
+    if exponent.is_Number and exponent.is_finite and exponent == int(exponent):  # ty:ignore[invalid-argument-type]
+        return int(exponent)  # ty:ignore[invalid-argument-type]
+    return None
 
 
 def integer_power(base: Any, exponent: int) -> Any:
@@ -109,11 +176,21 @@ def integer_power(base: Any, exponent: int) -> Any:
     """
     if exponent == 0:
         return base**0
+    result = positive_integer_power(base, abs(exponent))
+    return 1 / result if exponent < 0 else result
+
+
+def positive_integer_power(base: Any, exponent: int) -> Any:
+    """Compute a power of at least one through repeated squaring.
+
+    Numba compiles this function as well, so its return type may not depend on the value
+    of the exponent.
+    """
     result = base
-    remainder = abs(exponent) - 1
-    while remainder:
-        if remainder % 2:
+    exponent -= 1
+    while exponent:
+        if exponent % 2:
             result = result * base  # ruff:ignore[non-augmented-assignment]
         base = base * base  # ruff:ignore[non-augmented-assignment]
-        remainder //= 2
-    return 1 / result if exponent < 0 else result
+        exponent //= 2
+    return result
