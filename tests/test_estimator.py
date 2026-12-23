@@ -211,7 +211,11 @@ def describe_ChiSquared():
             parameters={z: 1j, a: 1.0},
             backend="jax",
         )
-        estimator = ChiSquared(function, {"x": np.ones(1)}, np.zeros(1))
+        estimator = ChiSquared(
+            function,
+            domain={"x": np.ones(1)},
+            observed_values=np.zeros(1),
+        )
 
         def expected_hessian(re: float, im: float, a: float) -> np.ndarray:
             f = re**2 + im**2 + a * re
@@ -238,7 +242,12 @@ def describe_ChiSquared():
         )
         data = {"x": np.linspace(1, 2, num=4)}
         parameters = {"z": 0.5 - 2j, "a": 3.0}
-        expected = ChiSquared(function, data, np.zeros(4)).hessian(parameters)
+        expected_estimator = ChiSquared(
+            function,
+            domain=data,
+            observed_values=np.zeros(4),
+        )
+        expected = expected_estimator.hessian(parameters)
         estimator = ChiSquared(
             function,
             domain=data,
@@ -249,7 +258,11 @@ def describe_ChiSquared():
 
     def it_rejects_a_chunk_size_below_one():
         x, a = sp.symbols("x a")
-        function = create_parametrized_function(a * x, {a: 1.0}, backend="jax")
+        function = create_parametrized_function(
+            expression=a * x,
+            parameters={a: 1.0},
+            backend="jax",
+        )
         with pytest.raises(ValueError, match="at least 1"):
             ChiSquared(
                 function,
@@ -260,8 +273,16 @@ def describe_ChiSquared():
 
     def it_has_no_hessian_for_numpy():
         x, a = sp.symbols("x a")
-        function = create_parametrized_function(a * x, {a: 1.0}, backend="numpy")
-        estimator = ChiSquared(function, {"x": np.ones(3)}, np.zeros(3))
+        function = create_parametrized_function(
+            expression=a * x,
+            parameters={a: 1.0},
+            backend="numpy",
+        )
+        estimator = ChiSquared(
+            function,
+            domain={"x": np.ones(3)},
+            observed_values=np.zeros(3),
+        )
         with pytest.raises(NotImplementedError, match="back-end numpy"):
             estimator.hessian({"a": 1.0})
 
