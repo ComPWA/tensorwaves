@@ -46,7 +46,11 @@ def create_function(
         the function faster and speeds up lambdification.
     :param use_jit: Decorate the numerical function with a Just-in-Time decorator for
         the selected ``backend``. By default (`None`), functions are JIT-compiled if the
-        backend supports JIT compilation.
+        backend supports JIT compilation. TensorFlow functions are compiled with XLA. By
+        default, they run as a TensorFlow graph if XLA does not support them, while
+        `True` raises an error in that case. Use `False` for eager execution. Numba
+        functions are compiled for a single event and evaluated in a parallel loop over
+        all events. Functions that Numba cannot compile this way run with NumPy.
     :param max_complexity: See :ref:`usage/faster-lambdify:Specifying complexity` and
         :doc:`compwa-report:002/index`.
 
@@ -100,9 +104,7 @@ def create_parametrized_function(  # ruff:ignore[too-many-parameters]
         `.ParametrizedBackendFunction`.
     :param backend: See :func:`create_function`.
     :param use_cse: See :func:`create_function`.
-    :param use_jit: Decorate the numerical function with a Just-in-Time decorator for
-        the selected ``backend``. By default (`None`), functions are JIT-compiled if the
-        backend supports JIT compilation.
+    :param use_jit: See :func:`create_function`.
     :param max_complexity: See :func:`create_function`.
 
     Example:
@@ -243,9 +245,7 @@ def lambdify(  # ruff:ignore[complex-structure, too-many-return-statements]
     :param backend: Computational back-end in which to express the lambdified function.
     :param use_cse: Lambdify with common sub-expressions (see ``cse`` argument in
         :func:`~sympy.utilities.lambdify.lambdify`).
-    :param use_jit: Decorate the numerical function with a Just-in-Time decorator for
-        the selected ``backend``. By default (`None`), functions are JIT-compiled if the
-        backend supports JIT compilation.
+    :param use_jit: See :func:`create_function`.
     """
 
     def jax_lambdify() -> Callable:
@@ -300,12 +300,15 @@ def lambdify(  # ruff:ignore[complex-structure, too-many-return-statements]
             tnp = _initialize_tensorflow().experimental.numpy
         except ImportError:  # pragma: no cover
             raise_missing_module_error("tensorflow", extras_require="tf")
-        from ._printer import TensorflowPrinter
+        from ._printer import TensorflowPrinter, integer_power
 
         return _sympy_lambdify(
             expression,
             symbols,
-            modules=tnp,
+            modules=[
+                {"integer_power": integer_power, "len": _get_static_length},
+                tnp,
+            ],
             printer=TensorflowPrinter(),
             use_cse=use_cse,
         )
@@ -336,6 +339,11 @@ def lambdify(  # ruff:ignore[complex-structure, too-many-return-statements]
             use_cse=use_cse,
         )
     )
+
+
+def _get_static_length(array: Any) -> int:
+    """Get the number of events, also from a symbolic tensor in a TensorFlow graph."""
+    return array.shape[0]
 
 
 def _sympy_lambdify(

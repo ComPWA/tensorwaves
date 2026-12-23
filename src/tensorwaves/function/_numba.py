@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from tensorwaves.function._backend import raise_missing_module_error
+from tensorwaves.function.sympy._printer import positive_integer_power
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -289,18 +290,9 @@ def get_kernel_functions() -> dict[str, Callable]:
     def absolute_square(z: Any) -> Any:
         return z.real * z.real + z.imag * z.imag
 
-    @numba.njit(error_model="numpy")
-    def integer_power(base: Any, exponent: int) -> Any:
-        result = base
-        exponent -= 1
-        while exponent:
-            if exponent % 2:
-                result = result * base  # ruff:ignore[non-augmented-assignment]
-            base = base * base  # ruff:ignore[non-augmented-assignment]
-            exponent //= 2
-        return result
-
     return {
         "absolute_square": absolute_square,
-        "integer_power": integer_power,
+        "positive_integer_power": numba.njit(error_model="numpy")(
+            positive_integer_power
+        ),
     }
