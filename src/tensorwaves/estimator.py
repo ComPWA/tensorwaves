@@ -1,4 +1,4 @@
-# cspell:ignore argnums iscomplexobj
+# cspell:ignore argnums defvjp iscomplexobj
 """Defines estimators which estimate a model's ability to represent the data.
 
 All estimators have to implement the `.Estimator` interface.
@@ -292,7 +292,10 @@ def _create_gradient(
         initialize("jax")
         import jax  # ruff:ignore[import-outside-top-level]
 
-        return jax.jit(jax.grad(_create_objective(create_core, function, backend)))
+        intensity = function
+        if jax.default_backend() == "cpu":
+            intensity = _separate_backward_pass(function)
+        return jax.jit(jax.grad(_create_objective(create_core, intensity, backend)))
 
     compiled_gradient = _get_or_compile(
         function, key=(create_core, "gradient"), compile_function=compile_gradient
@@ -308,6 +311,35 @@ def _create_gradient(
         )
 
     return gradient
+
+
+def _separate_backward_pass(function: Callable[..., Array], /) -> Callable[..., Array]:
+    """Prevent XLA from fusing the forward and backward pass of a function.
+
+    When XLA fuses the two passes of a large amplitude model, it recomputes intermediate
+    results of the forward pass in many places of the backward pass. The barrier makes
+    it compute them once, which is faster on a CPU. On a GPU, it is faster to recompute
+    them than to store them. The returned function supports reverse-mode differentiation
+    with respect to the parameters only.
+    """
+    import jax  # ruff:ignore[import-outside-top-level]
+
+    @jax.custom_vjp
+    def separated(data: DataSample, parameters: Mapping[str, ParameterValue]) -> Array:
+        return function(data, parameters)
+
+    def forward(
+        data: DataSample, parameters: Mapping[str, ParameterValue]
+    ) -> tuple[Array, Callable]:
+        return jax.lax.optimization_barrier(
+            jax.vjp(lambda p: function(data, p), parameters)
+        )
+
+    def backward(pull_back: Callable, cotangent: Array) -> tuple[None, dict]:
+        return None, *pull_back(cotangent)
+
+    separated.defvjp(forward, backward)
+    return separated
 
 
 def _create_hessian(
@@ -406,7 +438,7 @@ def _chunk_hessian(objective: Callable[..., float], chunk_size: int) -> Callable
 
 def _create_objective(
     create_core: Callable[[EstimatorBackend], Callable],
-    function: ParametrizedFunction[DataSample, FloatArray],
+    function: Callable[..., Array],
     backend: EstimatorBackend,
 ) -> Callable[..., float]:
     core = create_core(backend)
