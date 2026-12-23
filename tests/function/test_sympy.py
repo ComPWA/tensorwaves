@@ -130,7 +130,7 @@ def describe_fast_lambdify():
                 max_complexity=max_complexity,
             )
 
-        if use_jit and backend not in {"jax", "numba"}:
+        if use_jit and backend not in {"jax", "numba", "tensorflow"}:
             with pytest.warns(
                 UserWarning,
                 match=f"Backend {backend} does not yet() support JIT compilation",

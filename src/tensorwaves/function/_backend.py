@@ -2,15 +2,15 @@
 
 from __future__ import annotations
 
-from functools import partial
+from functools import partial, wraps
 from typing import TYPE_CHECKING
 from warnings import warn
 
 from tensorwaves.config import _initialize_jax, _initialize_tensorflow
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-    from typing import NoReturn, ParamSpec, TypeVar
+    from collections.abc import Callable, Iterable
+    from typing import Any, NoReturn, ParamSpec, TypeVar
 
     P = ParamSpec("P")
     T = TypeVar("T")
@@ -67,6 +67,8 @@ def get_jit_compile_decorator(
     backend: str, use_jit: bool | None
 ) -> Callable[[Callable[P, T]], Callable[P, T]]:
     if use_jit is None:
+        if backend.lower() == "tensorflow":
+            return partial(_compile_tensorflow, allow_fallback=True)  # ty:ignore[invalid-argument-type]
         backends_supporting_jit = {"jax", "numba"}
         if backend.lower() in backends_supporting_jit:
             return jit_compile(backend)
@@ -92,9 +94,96 @@ def jit_compile(backend: str) -> Callable[[Callable[P, T]], Callable[P, T]]:
             raise_missing_module_error("numba", extras_require="numba")
         return partial(numba.jit, forceobj=True, parallel=True)  # ty:ignore[invalid-argument-type]
 
+    if backend == "tensorflow":
+        return _compile_tensorflow
+
     msg = f"Backend {backend} does not yet support JIT compilation"
     warn(msg, category=UserWarning, stacklevel=3)
     return _do_not_compile
+
+
+def _compile_tensorflow(
+    function: Callable[P, T], *, allow_fallback: bool = False
+) -> Callable[P, T]:
+    """Compile a function with XLA through `tf.function <tensorflow.function>`.
+
+    Arguments are converted to tensors, because :func:`tensorflow.function` creates a
+    new trace for each value of a Python scalar.
+
+    :param allow_fallback: Run the function as a TensorFlow graph without XLA if XLA
+        fails to compile it, for instance because it does not support an operation.
+    """
+    implementation = _TensorFlowFunction(function, allow_fallback)
+
+    @wraps(function)
+    def compiled_function(*args: P.args, **kwargs: P.kwargs) -> T:
+        return implementation(*args, **kwargs)
+
+    return compiled_function
+
+
+class _TensorFlowFunction:
+    """Run a function with XLA, or as a TensorFlow graph if XLA cannot compile it."""
+
+    def __init__(self, function: Callable, allow_fallback: bool) -> None:
+        try:
+            self.__tf: Any = _initialize_tensorflow()
+        except ImportError:  # pragma: no cover
+            raise_missing_module_error("tensorflow", extras_require="tf")
+        self.__function = function
+        self.__allow_fallback = allow_fallback
+        self.__xla_function = self.__tf.function(
+            function, autograph=False, jit_compile=True
+        )
+        self.__graph_function = self.__tf.function(function, autograph=False)
+        self.__use_xla = True
+
+    def __reduce__(self) -> tuple:
+        """Leave out the compiled code, because it cannot be pickled."""
+        return type(self), (self.__function, self.__allow_fallback)
+
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        tensors = _convert_to_tensors(args)
+        if not self.__use_xla:
+            return self.__graph_function(*tensors, **kwargs)
+        errors = self.__tf.errors
+        try:
+            return self.__xla_function(*tensors, **kwargs)
+        except (errors.InvalidArgumentError, errors.UnimplementedError) as error:
+            if not self.__allow_fallback:
+                raise
+            # This raises an error as well if the input is invalid
+            result = self.__graph_function(*tensors, **kwargs)
+            self.__use_xla = False
+            msg = f"Running TensorFlow function without XLA, because: {error.message}"
+            warn(msg, category=UserWarning, stacklevel=3)
+            return result
+
+
+def _convert_to_tensors(args: Iterable[Any]) -> list[Any]:
+    """Convert arguments to tensors without promoting single-precision arrays.
+
+    Python scalars do not affect the precision of an operation in eager mode, but would
+    do so once they are 64-bit tensors.
+    """
+    tf = _initialize_tensorflow()
+    asarray = tf.experimental.numpy.asarray
+    tensors = [
+        arg if arg is None or isinstance(arg, (int, float, complex)) else asarray(arg)
+        for arg in args
+    ]
+    dtypes = {tensor.dtype for tensor in tensors if tf.is_tensor(tensor)}
+    is_single_precision = bool(dtypes) and dtypes <= {tf.float32, tf.complex64}
+
+    def convert(value: Any) -> Any:
+        if value is None or tf.is_tensor(value):
+            return value
+        if is_single_precision:
+            dtype = tf.complex64 if isinstance(value, complex) else tf.float32
+            return tf.constant(value, dtype)
+        return asarray(value)
+
+    return [convert(tensor) for tensor in tensors]
 
 
 def _do_not_compile(function: Callable[P, T]) -> Callable[P, T]:
