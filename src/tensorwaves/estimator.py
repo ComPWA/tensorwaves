@@ -1,4 +1,3 @@
-# cspell:ignore argnums defvjp iscomplexobj
 """Defines estimators which estimate a model's ability to represent the data.
 
 All estimators have to implement the `.Estimator` interface.
@@ -338,7 +337,7 @@ def _separate_backward_pass(function: Callable[..., Array], /) -> Callable[..., 
     def backward(pull_back: Callable, cotangent: Array) -> tuple[None, dict]:
         return None, *pull_back(cotangent)
 
-    separated.defvjp(forward, backward)
+    separated.defvjp(forward, backward)  # cspell:ignore defvjp
     return separated
 
 
@@ -384,6 +383,7 @@ def _create_hessian(
             return objective(parameters, default_parameters, *data_args)
 
         if chunk_size is None:
+            # cspell:ignore argnums
             return jax.jit(jax.hessian(real_objective), static_argnums=1)
         return jax.jit(_chunk_hessian(real_objective, chunk_size), static_argnums=1)
 
@@ -400,7 +400,7 @@ def _create_hessian(
         _validate_scalar_parameters(parameters)
         coordinates: list[float] = []
         for value in parameters.values():
-            if np.iscomplexobj(value):
+            if np.iscomplexobj(value):  # cspell:ignore iscomplexobj
                 coordinates += [value.real, value.imag]
             else:
                 coordinates.append(value.real)
