@@ -262,4 +262,7 @@ def get_kernel_functions() -> dict[str, Callable]:
             exponent //= 2
         return result
 
-    return {"absolute_square": absolute_square, "integer_power": integer_power}
+    return {
+        "absolute_square": absolute_square,
+        "integer_power": integer_power,
+    }
