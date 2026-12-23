@@ -622,6 +622,24 @@ def describe_UnbinnedNLL():
         np.testing.assert_allclose(grid, expected, rtol=1e-8)
 
     @pytest.mark.parametrize("backend", ["jax", "numba", "numpy", "tensorflow"])
+    def it_accepts_constant_columns_in_any_order(backend: str):
+        """Cached sub-expressions that do not depend on the data are scalars."""
+        a, x, y = sp.symbols("a x y")
+        function = create_parametrized_function(a * x * y, {a: 1.0}, backend)
+        array, constant = np.array([0.5, 1.0, 2.0]), np.array(3.0)
+        expected = 3 * np.log(3.5) - np.log(27)
+        for data in [{"x": constant, "y": array}, {"y": array, "x": constant}]:
+            estimator = UnbinnedNLL(function, data, data)
+            assert float(estimator({"a": 1.0})) == pytest.approx(expected)
+
+    def it_rejects_data_without_arrays():
+        a, x = sp.symbols("a x")
+        function = create_parametrized_function(a * x, {a: 1.0}, backend="numpy")
+        data = {"x": np.array(3.0)}
+        with pytest.raises(ValueError, match="all columns are scalars"):
+            UnbinnedNLL(function, data, data)
+
+    @pytest.mark.parametrize("backend", ["jax", "numba", "numpy", "tensorflow"])
     @pytest.mark.parametrize(
         "value", [2.0, np.array([1.0, 2.0])], ids=["scalar", "array"]
     )
