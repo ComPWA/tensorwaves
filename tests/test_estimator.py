@@ -683,6 +683,52 @@ def describe_UnbinnedNLL():
         np.testing.assert_allclose(grid, expected, rtol=1e-8)
 
     @pytest.mark.parametrize("backend", ["jax", "numba", "numpy", "tensorflow"])
+    def it_accepts_constant_columns_in_any_order(backend: str):
+        """Cached sub-expressions that do not depend on the data are scalars."""
+        a, x, y = sp.symbols("a x y")
+        function = create_parametrized_function(a * x * y, {a: 1.0}, backend)
+        array, constant = np.array([0.5, 1.0, 2.0]), np.array(3.0)
+        expected = 3 * np.log(3.5) - np.log(27)
+        for data in [{"x": constant, "y": array}, {"y": array, "x": constant}]:
+            estimator = UnbinnedNLL(function, data, data)
+            assert float(estimator({"a": 1.0})) == pytest.approx(expected)
+
+    @pytest.mark.parametrize("hessian_chunk_size", [None, 1])
+    def it_accepts_constant_columns_in_derivatives(hessian_chunk_size: int | None):
+        a, b, x, y = sp.symbols("a b x y")
+        function = create_parametrized_function(
+            expression=a * x * y + b,
+            parameters={a: 1.0, b: 0.5},
+            backend="jax",
+        )
+        array, constant = np.array([0.5, 1.0, 2.0]), np.array(3.0)
+        parameters = {"a": 1.5, "b": 0.7}
+        estimator, expected = (
+            UnbinnedNLL(
+                function,
+                data={"x": x_values, "y": array},
+                phsp={"x": x_values, "y": array},
+                hessian_chunk_size=hessian_chunk_size,
+            )
+            for x_values in (constant, np.full_like(array, constant))
+        )
+        expected_gradient = {
+            name: complex(value)
+            for name, value in expected.gradient(parameters).items()
+        }
+        assert estimator.gradient(parameters) == pytest.approx(expected_gradient)
+        np.testing.assert_allclose(
+            estimator.hessian(parameters), expected.hessian(parameters)
+        )
+
+    def it_rejects_data_without_arrays():
+        a, x = sp.symbols("a x")
+        function = create_parametrized_function(a * x, {a: 1.0}, backend="numpy")
+        data = {"x": np.array(3.0)}
+        with pytest.raises(ValueError, match="all columns are scalars"):
+            UnbinnedNLL(function, data, data)
+
+    @pytest.mark.parametrize("backend", ["jax", "numba", "numpy", "tensorflow"])
     @pytest.mark.parametrize(
         "value", [2.0, np.array([1.0, 2.0])], ids=["scalar", "array"]
     )
