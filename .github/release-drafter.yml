@@ -7,25 +7,33 @@ references:
 
 categories:
   - title: ✨ New features
-    label: ✨ Feature
+    when:
+      label: ✨ Feature
   - title: ⚠️ Enhancements and optimizations
-    label: ⚙️ Enhancement
+    when:
+      label: ⚙️ Enhancement
   - title: ⚠️ API changes
-    label: ⚠️ Interface
+    when:
+      label: ⚠️ Interface
   - title: ⚠️ Changes that may affect behavior
-    label: ❗ Behavior
+    when:
+      label: ❗ Behavior
   - title: 🐛 Bug fixes
-    label: 🐛 Bug
+    when:
+      label: 🐛 Bug
   - title: 📝 Documentation
-    label: 📝 Docs
+    when:
+      label: 📝 Docs
   - title: 🔨 Maintenance
-    labels:
-      - 🔨 Maintenance
-      - ⬆️ Lock
+    when:
+      labels:
+        - 🔨 Maintenance
+        - ⬆️ Lock
   - title: 🖱️ Developer Experience
-    label: 🖱️ DX
+    when:
+      label: 🖱️ DX
 
-change-template: "- $TITLE (#$NUMBER)"
+change-template: "- $CHANGE_TITLE ($CHANGE_REFERENCE)"
 
 replacers:
   - search: /([A-Z]+!?:\s*)(.*)/g

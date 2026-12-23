@@ -35,7 +35,7 @@ classifiers = [
 dependencies = [
     "PyYAML>=5.1",  # https://stackoverflow.com/a/55171433
     "attrs>=20.1.0",  # https://www.attrs.org/en/stable/api.html#attrs.define
-    "iminuit>=2.0",
+    "iminuit>=2.34",
     "numpy",
     "rich",
     "sympy>=1.9",  # lambdify cse
@@ -61,8 +61,9 @@ phsp = ["phasespace>=2.0.0"]
 pwa = ["ampform[viz]>=0.12.0", "tensorwaves[phsp]"]
 scipy = ["scipy>=1"]
 tf = [
-    "tensorboard; python_version < '3.14'",  # https://github.com/tensorflow/tensorflow/issues/102890
+    "tensorboard; python_version < '3.15'",
     "tensorflow>=2.12; python_version < '3.14'",
+    "tensorflow>=2.22; python_version == '3.14'",
 ]
 
 [dependency-groups]
@@ -107,7 +108,7 @@ notebooks = [
     "pandas",
     "qrules>=0.10.12",  # qrules.io.asmermaid
     "rich[jupyter]",
-    "tensorwaves[jax,pwa,tf]",
+    "tensorwaves[jax,pwa,scipy,tf]",
 ]
 style = [
     { include-group = "notebooks" },
@@ -119,9 +120,11 @@ test = [
     "pytest-benchmark",
     "pytest-cov",
     "pytest-describe",
+    "tensorwaves[scipy]",
     { include-group = "test-types" },
 ]
 test-types = [
+    "cloudpickle",
     "ipython",  # test _repr_pretty_
     "pytest",
     "pytest-mock",
@@ -129,7 +132,7 @@ test-types = [
 types = [
     "numba",
     "sphinx-api-relink",
-    "tensorwaves[jax,pwa,tf]",
+    "tensorwaves[jax,pwa,scipy,tf]",
     "types-PyYAML",
     "types-requests",
     "types-tensorflow",
@@ -157,7 +160,7 @@ macos-runner = "macos-latest"
 ubuntu-runner = "ubuntu-26.04"
 
 [tool.compwa.policy.python]
-dev-python-version = "3.13"  # https://github.com/tensorflow/tensorflow/issues/102890
+dev-python-version = "3.14"
 type-checker = ["ty"]
 
 [tool.coverage.report]
@@ -667,7 +670,7 @@ key-empty = "off"
 
 [[tool.tombi.schemas]]
 root = "tool.compwa.policy"
-path = "https://raw.githubusercontent.com/ComPWA/policy/0.10.12/compwa-policy.schema.json"
+path = "https://raw.githubusercontent.com/ComPWA/policy/0.10.13/compwa-policy.schema.json"
 include = ["pyproject.toml"]
 
 [[tool.ty.overrides]]
@@ -715,3 +718,11 @@ possibly-unresolved-reference = "warn"
 
 [tool.ty.terminal]
 error-on-warning = true
+
+[tool.uv]
+# The h5py requirement of TensorFlow differs per wheel, but uv assumes that all wheels of a
+# release have the same requirements and would lock an h5py without wheels for Python 3.14.
+override-dependencies = [
+    "h5py>=3.11,<3.15; python_version < '3.14'",
+    "h5py~=3.15.1; python_version >= '3.14'",
+]

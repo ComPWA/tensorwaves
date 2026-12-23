@@ -55,7 +55,13 @@ pip install tensorwaves[all]  # all runtime dependencies
 
 The `phsp` and `pwa` extras generate phase space samples with NumPy and do not install TensorFlow. To generate them with TensorFlow or JAX, install the `tf` or `jax` extra as well and select it with the `backend` argument of {class}`.PhaseSpaceGenerator` or {class}`.WeightedPhaseSpaceGenerator`.
 
-TensorFlow does not support Python 3.14 and higher yet ([tensorflow/tensorflow#102890](https://github.com/tensorflow/tensorflow/issues/102890)), so on those versions the `tf` extra installs nothing and the TensorFlow backend is unavailable. Use NumPy, JAX, or Numba instead.
+TensorFlow does not support Python 3.15 and higher yet, so on those versions the `tf` extra installs nothing and the TensorFlow backend is unavailable. Use NumPy, JAX, or Numba instead.
+
+<!-- cspell:ignore workqueue -->
+
+## Threading with Numba
+
+Numba functions evaluate events in parallel. If you call them from several Python threads at the same time, make sure that Numba uses a [thread-safe threading layer](https://numba.readthedocs.io/en/stable/user/threading-layer.html), such as `omp` or `tbb`. Numba falls back to `workqueue` if neither is available, and concurrent calls then terminate the Python process.
 
 ## Backend precision
 
