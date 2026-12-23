@@ -107,7 +107,7 @@ notebooks = [
     "pandas",
     "qrules>=0.10.12",  # qrules.io.asmermaid
     "rich[jupyter]",
-    "tensorwaves[jax,pwa,tf]",
+    "tensorwaves[jax,pwa,scipy,tf]",
 ]
 style = [
     { include-group = "notebooks" },
