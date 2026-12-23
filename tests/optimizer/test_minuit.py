@@ -105,13 +105,14 @@ def describe_Minuit2():
                 optimizer.optimize(NoHessian(), {"x": 0.5, "y": 2.0})
 
     def describe_fixed_parameters():
-        def it_computes_the_same_errors_with_the_diagonal():
+        @pytest.mark.parametrize("second_derivative", ["g2", "hessian"])
+        def it_computes_the_same_errors_as_with_the_gradient(second_derivative):
             estimator, initial_parameters = _create_gaussian_fit()
             expected = Minuit2(
                 use_analytic_gradient=True, minuit_modifier=_fix_mean
             ).optimize(estimator, initial_parameters)
             result = Minuit2(
-                second_derivative="g2", minuit_modifier=_fix_mean
+                second_derivative=second_derivative, minuit_modifier=_fix_mean
             ).optimize(estimator, initial_parameters)
             assert result.minimum_valid
             assert result.parameter_values["m"] == initial_parameters["m"]
@@ -121,12 +122,6 @@ def describe_Minuit2():
             assert result.parameter_errors == pytest.approx(
                 expected.parameter_errors, rel=1e-2
             )
-
-        def it_rejects_the_full_hessian():
-            estimator, initial_parameters = _create_gaussian_fit()
-            optimizer = Minuit2(second_derivative="hessian", minuit_modifier=_fix_mean)
-            with pytest.raises(ValueError, match=r"fixed parameters \(m\).*'g2'"):
-                optimizer.optimize(estimator, initial_parameters)
 
         def it_computes_the_same_errors_if_the_parameter_is_left_out():
             estimator, initial_parameters = _create_gaussian_fit()

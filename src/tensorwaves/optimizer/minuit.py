@@ -143,7 +143,6 @@ class Minuit2(Optimizer):
 
         if self.__minuit_modifier is not None:
             self.__minuit_modifier(minuit)
-        _validate_fixed_parameters(minuit, mode=self.__second_derivative)
 
         start_time = time.time()
         minuit.migrad(**self.__migrad_args)
@@ -206,24 +205,6 @@ def _create_second_derivatives(
     if mode == "hessian":
         second_derivatives["hessian"] = hessian
     return second_derivatives
-
-
-def _validate_fixed_parameters(
-    minuit: iminuit.Minuit, mode: Literal["g2", "hessian"] | None
-) -> None:
-    """Prevent fits for which iminuit reports a valid minimum with wrong errors.
-
-    With fixed parameters, iminuit 2.33 does not correctly map the full Hessian to the
-    free parameters.
-    """
-    fixed_names = [parameter.name for parameter in minuit.params if parameter.is_fixed]
-    if mode == "hessian" and fixed_names:
-        msg = (
-            "second_derivative='hessian' results in wrong parameter errors if there are"
-            f" fixed parameters ({', '.join(fixed_names)}). Leave them out of the"
-            " initial parameters to keep their default values, or use 'g2'."
-        )
-        raise ValueError(msg)
 
 
 def _is_valid(minuit: iminuit.Minuit) -> bool:
