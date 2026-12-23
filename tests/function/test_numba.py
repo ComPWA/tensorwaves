@@ -78,6 +78,18 @@ def describe_compile_element_wise():
         p = np.arange(8.0).reshape(2, 4)
         np.testing.assert_allclose(function(p), [0.5, 4.5])
 
+    def it_raises_without_fallback_if_numba_cannot_compile():
+        from numba.core.errors import NumbaError
+
+        function = compile_element_wise(lambda p: p[:, 0] + 0.5)
+        with pytest.raises(NumbaError):
+            function(np.ones((2, 4)))
+
+    def it_raises_without_fallback_for_unsupported_data_types():
+        function = compile_element_wise(lambda x: x)
+        with pytest.raises(TypeError, match="cannot compile the function for scalars"):
+            function(np.array(["a", "b"]))
+
 
 def describe_jit_compile():
     def it_supports_reductions():
@@ -140,6 +152,22 @@ def describe_create_function():
     )
     def it_evaluates_conditions_like_numpy(create_expression):
         _assert_equal_to_numpy(create_expression, float)
+
+    @pytest.mark.parametrize("options", [{"use_jit": False}, {"max_complexity": 2}])
+    def it_evaluates_like_numpy_with_options(options: dict):
+        x, y = sp.symbols("x y")
+        expression = sp.exp(x) * sp.sin(y) + sp.sqrt(x**2 + y**2)
+        data = {"x": np.array([0.5, 1.0, 2.0]), "y": np.array([1.0, 2.0, 3.0])}
+        result = create_function(expression, backend="numba", **options)(data)
+        expected = create_function(expression, backend="numpy")(data)
+        np.testing.assert_allclose(result, expected)
+
+    def it_supports_constant_expressions():
+        from tensorwaves.function.sympy import lambdify
+
+        x = sp.Symbol("x")
+        function = lambdify(sp.Integer(3), symbols=(x,), backend="numba")
+        assert function(np.ones(4)) == 3
 
     def it_does_not_broadcast_against_unused_arguments():
         from tensorwaves.function.sympy import lambdify
