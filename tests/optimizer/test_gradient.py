@@ -15,6 +15,7 @@ from tensorwaves.optimizer.scipy import ScipyMinimizer
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from tensorwaves.estimator import EstimatorBackend
     from tensorwaves.interface import ParameterValue
 
 
@@ -64,6 +65,10 @@ class ComplexFunction:
     def __call__(self, parameters: Mapping[str, ParameterValue]) -> ParameterValue:
         z = parameters["z"]
         x = parameters["x"]
+        if not hasattr(z, "real"):  # TensorFlow
+            import tensorflow as tf
+
+            return self.__a * tf.math.real(z) ** 2 + self.__b * tf.math.imag(z) * x
         return self.__a * z.real**2 + self.__b * z.imag * x
 
     def true_gradient(
@@ -144,11 +149,13 @@ def describe_gradient_creator():
             ),
         ],
     )
-    def it_reproduces_the_analytic_gradient_with_jax(
+    @pytest.mark.parametrize("backend", ["jax", "tensorflow"])
+    def it_reproduces_the_analytic_gradient(
+        backend: EstimatorBackend,
         function: ComplexFunction | Function1D | Function2D,
         params_cases: list[dict[str, ParameterValue]],
     ):
-        gradient = gradient_creator(function, backend="jax")
+        gradient = gradient_creator(function, backend=backend)
         for params in params_cases:
             gradient_values = gradient(params)
             assert gradient_values == function.true_gradient(params)
@@ -202,17 +209,19 @@ def describe_optimize_with_analytic_gradient():
             {"a": 3.0, "b": 0.5}, abs=1e-2
         )
 
+    @pytest.mark.parametrize("backend", ["jax", "tensorflow"])
     @pytest.mark.parametrize("optimizer_type", [Minuit2, ScipyMinimizer])
     def it_optimizes_complex_parameters(
+        backend: EstimatorBackend,
         optimizer_type: type[Minuit2 | ScipyMinimizer],
     ):
         x, z, a = sp.symbols("x z a")
         function = create_parametrized_function(
-            sp.Abs(z * x + 1) ** 2 + a, parameters={z: 1 + 1j, a: 0.0}, backend="jax"
+            sp.Abs(z * x + 1) ** 2 + a, parameters={z: 1 + 1j, a: 0.0}, backend=backend
         )
         domain = {"x": np.linspace(-1, 1, num=50)}
         observed_values = np.abs((2 + 0.5j) * domain["x"] + 1) ** 2 + 0.3
-        estimator = ChiSquared(function, domain, observed_values, backend="jax")
+        estimator = ChiSquared(function, domain, observed_values, backend=backend)
         optimizer = optimizer_type(use_analytic_gradient=True)
         fit_result = optimizer.optimize(estimator, {"z": 1 + 1j, "a": 0.0})
         assert fit_result.minimum_valid

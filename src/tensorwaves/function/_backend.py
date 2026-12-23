@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from functools import partial, wraps
 from typing import TYPE_CHECKING
 from warnings import warn
@@ -142,19 +143,28 @@ def _compile_tensorflow(
 def _convert_to_tensors(args: Iterable[Any]) -> list[Any]:
     """Convert arguments to tensors without promoting single-precision arrays.
 
+    Arguments can also be mappings, such as a `.DataSample`.
+
     Python scalars do not affect the precision of an operation in eager mode, but would
     do so once they are 64-bit tensors.
     """
     tf = _initialize_tensorflow()
     asarray = tf.experimental.numpy.asarray
-    tensors = [
-        arg if arg is None or isinstance(arg, (int, float, complex)) else asarray(arg)
-        for arg in args
-    ]
-    dtypes = {tensor.dtype for tensor in tensors if tf.is_tensor(tensor)}
+
+    def convert_array(value: Any) -> Any:
+        if isinstance(value, Mapping):
+            return {key: convert_array(array) for key, array in value.items()}
+        if value is None or isinstance(value, (int, float, complex)):
+            return value
+        return asarray(value)
+
+    tensors = [convert_array(arg) for arg in args]
+    dtypes = {value.dtype for value in tf.nest.flatten(tensors) if tf.is_tensor(value)}
     is_single_precision = bool(dtypes) and dtypes <= {tf.float32, tf.complex64}
 
     def convert(value: Any) -> Any:
+        if isinstance(value, Mapping):
+            return {key: convert(scalar) for key, scalar in value.items()}
         if value is None or tf.is_tensor(value):
             return value
         if is_single_precision:

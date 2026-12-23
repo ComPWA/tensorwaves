@@ -2,23 +2,28 @@
 
 All estimators have to implement the `.Estimator` interface.
 
-On the JAX and TensorFlow backends, estimators keep the data as it was at construction.
-On the JAX backend, they also JIT-compile their analytic gradient. Estimators of the
-same type share the compiled gradient if their functions are the same or derived from
-each other through `~.ParametrizedFunction.with_parameters`.
+On the JAX and TensorFlow backends, estimators keep the data as it was at construction
+and JIT-compile their analytic gradient. Estimators of the same type share the compiled
+gradient if their functions are the same or derived from each other through
+`~.ParametrizedFunction.with_parameters`.
 """
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from functools import cache
-from typing import TYPE_CHECKING, Literal, get_args, overload
+from typing import TYPE_CHECKING, Any, Literal, get_args, overload
 
 import numpy as np
 
 from tensorwaves.config import initialize
 from tensorwaves.data._data_sample import get_number_of_events
 from tensorwaves.data.transform import SympyDataTransformer
-from tensorwaves.function._backend import find_function, get_jit_compile_decorator
+from tensorwaves.function._backend import (
+    _convert_to_tensors,
+    find_function,
+    get_jit_compile_decorator,
+)
 from tensorwaves.function.sympy import create_parametrized_function, prepare_caching
 from tensorwaves.interface import (
     Array,
@@ -32,7 +37,8 @@ from tensorwaves.interface import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Mapping
+    import logging
+    from collections.abc import Callable, Generator, Iterable, Mapping
 
     import sympy as sp
 
@@ -185,6 +191,17 @@ def gradient_creator(
 
         return conjugated_gradient
 
+    if backend == "tensorflow":
+        gradient = _differentiate_tensorflow(function)
+
+        def tensorflow_gradient(
+            parameters: Mapping[str, ParameterValue],
+        ) -> dict[str, ParameterValue]:
+            (tensors,) = _convert_to_tensors([_coerce_parameter_types(parameters)])
+            return _to_numpy(gradient(tensors))
+
+        return tensorflow_gradient
+
     def raise_gradient_not_implemented(
         parameters: Mapping[str, ParameterValue],
     ) -> dict[str, ParameterValue]:
@@ -192,6 +209,53 @@ def gradient_creator(
         raise NotImplementedError(msg)
 
     return raise_gradient_not_implemented
+
+
+def _differentiate_tensorflow(function: Callable[..., Any]) -> Callable[..., Any]:
+    """Differentiate a real-valued function with respect to its first argument.
+
+    TensorFlow defines the gradient for a complex-valued parameter as ∂f/∂x + i∂f/∂y, so
+    unlike with :func:`jax.grad`, it does not have to be conjugated.
+    """
+    initialize("tensorflow")
+    import tensorflow as tf  # ruff:ignore[import-outside-top-level]
+
+    def gradient(parameters: Mapping[str, Any], *args: Any) -> dict[str, Any]:
+        parameters = dict(parameters)
+        with tf.GradientTape(watch_accessed_variables=False) as tape:
+            tape.watch(parameters)
+            value = function(parameters, *args)
+        with _ignore_cast_warnings():
+            return tape.gradient(
+                value,
+                parameters,
+                unconnected_gradients=tf.UnconnectedGradients.ZERO,
+            )
+
+    return gradient
+
+
+@contextmanager
+def _ignore_cast_warnings() -> Generator[None]:
+    """Hide warnings about discarded imaginary parts.
+
+    The gradient for a real parameter in a complex expression **is** the real part.
+    """
+    import tensorflow as tf  # ruff:ignore[import-outside-top-level]
+
+    def is_relevant(record: logging.LogRecord) -> bool:
+        return "You are casting an input of type" not in record.getMessage()
+
+    logger = tf.get_logger()
+    logger.addFilter(is_relevant)
+    try:
+        yield
+    finally:
+        logger.removeFilter(is_relevant)
+
+
+def _to_numpy(gradient: Mapping[str, Any], /) -> dict[str, ParameterValue]:
+    return {name: value.numpy() for name, value in gradient.items()}
 
 
 def _jit_compile(function: Callable, backend: EstimatorBackend) -> Callable:
@@ -284,7 +348,7 @@ def _create_gradient(
     use. The default parameter values are runtime arguments, because derived functions
     differ in them.
     """
-    if backend != "jax":
+    if backend not in {"jax", "tensorflow"}:
 
         def raise_gradient_not_implemented(
             parameters: Mapping[str, ParameterValue],
@@ -309,10 +373,15 @@ def _create_gradient(
             all_parameters = {**default_parameters, **parameters}
             return core(lambda data: function(data, all_parameters), *data_args)
 
-        initialize("jax")
-        import jax  # ruff:ignore[import-outside-top-level]
+        if backend == "jax":
+            initialize("jax")
+            import jax  # ruff:ignore[import-outside-top-level]
 
-        compilation_cache[create_core] = jax.jit(jax.grad(estimator))
+            compilation_cache[create_core] = jax.jit(jax.grad(estimator))
+        else:
+            compilation_cache[create_core] = _jit_compile(
+                _differentiate_tensorflow(estimator), backend
+            )
     compiled_gradient = compilation_cache[create_core]
 
     def gradient(
@@ -320,9 +389,10 @@ def _create_gradient(
         *data_args: DataSample | Array | float | None,
     ) -> dict[str, ParameterValue]:
         _validate_scalar_parameters(parameters)
-        return _conjugate_complex_gradient(
-            compiled_gradient(parameters, function.parameters, *data_args)
-        )
+        gradient = compiled_gradient(parameters, function.parameters, *data_args)
+        if backend == "tensorflow":
+            return _to_numpy(gradient)
+        return _conjugate_complex_gradient(gradient)
 
     return gradient
 
@@ -393,7 +463,7 @@ class ChiSquared(Estimator):
         :math:`\sum_{i=1}^n`. By default, this is the backend of the ``function``, if it
         has a ``backend`` attribute, or NumPy otherwise.
 
-    See :mod:`tensorwaves.estimator` for how data and gradients are handled with JAX.
+    See :mod:`tensorwaves.estimator` for how data and gradients are handled per backend.
 
     .. seealso::
 
@@ -485,7 +555,7 @@ class UnbinnedNLL(Estimator):
         be computed. By default, this is the backend of the ``function``, if it has a
         ``backend`` attribute, or NumPy otherwise.
 
-    See :mod:`tensorwaves.estimator` for how data and gradients are handled with JAX.
+    See :mod:`tensorwaves.estimator` for how data and gradients are handled per backend.
 
     Arrays of parameter values are evaluated in a single call, for instance to propagate
     uncertainties over bootstrapped parameter values. Each array has the shape ``(p,)``

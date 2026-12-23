@@ -182,7 +182,8 @@ def describe_ChiSquared():
         assert trace_count == n_traces, "kernel was re-traced for new defaults"
         assert gradient == pytest.approx({"b": 6.0})
 
-    def it_shares_the_compiled_gradient_with_derived_functions():
+    @pytest.mark.parametrize("backend", ["jax", "tensorflow"])
+    def it_shares_the_compiled_gradient_with_derived_functions(backend: str):
         trace_count = 0
 
         def linear(a, b, x):
@@ -194,7 +195,7 @@ def describe_ChiSquared():
             linear,
             argument_order=("a", "b", "x"),
             parameters={"a": 0.0, "b": 1.0},
-            backend="jax",
+            backend=backend,
         )
         x_data = {"x": np.array([0.0, 1.0, 2.0])}
         for default_value in [0.0, 1.0, 2.0]:
@@ -204,9 +205,10 @@ def describe_ChiSquared():
             assert gradient == pytest.approx({"b": 6 * default_value + 10})
         assert trace_count == 1, "gradient was recompiled for a derived function"
 
-    def it_does_not_keep_the_function_alive():
+    @pytest.mark.parametrize("backend", ["jax", "tensorflow"])
+    def it_does_not_keep_the_function_alive(backend: str):
         x, a = sp.symbols("x a")
-        function = create_parametrized_function(a * x, {a: 1.0}, backend="jax")
+        function = create_parametrized_function(a * x, {a: 1.0}, backend=backend)
         estimator = ChiSquared(function, {"x": np.ones(3)}, np.zeros(3))
         estimator.gradient({"a": 1.0})
         reference = weakref.ref(function)
@@ -214,9 +216,10 @@ def describe_ChiSquared():
         gc.collect()
         assert reference() is None
 
-    def it_rejects_unknown_parameters_in_the_gradient():
+    @pytest.mark.parametrize("backend", ["jax", "tensorflow"])
+    def it_rejects_unknown_parameters_in_the_gradient(backend: str):
         x, a = sp.symbols("x a")
-        function = create_parametrized_function(a * x, {a: 1.0}, backend="jax")
+        function = create_parametrized_function(a * x, {a: 1.0}, backend=backend)
         estimator = ChiSquared(function, {"x": np.ones(3)}, np.zeros(3))
         with pytest.raises(ValueError, match="do not exist in function arguments"):
             estimator.gradient({"c": 1.0})
@@ -231,7 +234,7 @@ def describe_ChiSquared():
         estimator = ChiSquared(function, {"x": np.ones(3)}, np.zeros(3))
         assert estimator({"a": to_complex(1 + 2j)}) == pytest.approx(3 * 5**2)
 
-    @pytest.mark.parametrize("backend", ["jax", "numpy"])
+    @pytest.mark.parametrize("backend", ["jax", "numpy", "tensorflow"])
     def it_ignores_unused_data_columns(backend: str):
         x, a = sp.symbols("x a")
         function = create_parametrized_function(a * x, {a: 1.0}, backend=backend)
@@ -240,8 +243,8 @@ def describe_ChiSquared():
             "label": np.array(["a", "b", "c"]),
         }
         estimator = ChiSquared(function, domain, np.zeros(3))
-        assert estimator({"a": 2.0}) == pytest.approx(12)
-        if backend == "jax":
+        assert float(estimator({"a": 2.0})) == pytest.approx(12)
+        if backend != "numpy":
             assert estimator.gradient({"a": 2.0}) == pytest.approx({"a": 12})
 
     def it_supports_jax_transformations():
@@ -280,7 +283,7 @@ def describe_ChiSquared():
         gradient = estimator.gradient({"a": 1.0})
         assert gradient["a"] == pytest.approx(2 * (1.0 + 4.0))
 
-    @pytest.mark.parametrize("backend", ["jax", "numpy"])
+    @pytest.mark.parametrize("backend", ["jax", "numpy", "tensorflow"])
     def it_infers_the_backend_from_the_function(backend: str):
         x_data = {"x": np.array([0.0, 1.0, 2.0])}
         y_data = np.array([0.0, 1.0, 2.0])
@@ -291,7 +294,7 @@ def describe_ChiSquared():
             backend=backend,
         )
         estimator = ChiSquared(function, x_data, y_data)
-        if backend == "jax":
+        if backend != "numpy":
             gradient = estimator.gradient({"a": 0.0, "b": 1.0})
             assert pytest.approx(gradient["a"]) == 0.0
             assert pytest.approx(gradient["b"]) == 0.0
@@ -429,10 +432,11 @@ def describe_create_cached_function():
 
 
 def describe_UnbinnedNLL():
-    def it_computes_the_weighted_likelihood_and_its_gradient():
+    @pytest.mark.parametrize("backend", ["jax", "tensorflow"])
+    def it_computes_the_weighted_likelihood_and_its_gradient(backend: str):
         x, a, b = sp.symbols("x a b")
         function = create_parametrized_function(
-            a * x**2 + b, {a: 1.0, b: 0.5}, backend="jax"
+            a * x**2 + b, {a: 1.0, b: 0.5}, backend=backend
         )
         data = {"x": np.array([0.1, 0.5, 0.9])}
         phsp = {"x": np.linspace(0, 1, num=5), "weights": np.array([1, 2, 1, 2, 1.0])}
@@ -446,7 +450,8 @@ def describe_UnbinnedNLL():
                 np.log(intensities)
             )
 
-        assert estimator({"a": 1.0, "b": 0.5}) == pytest.approx(expected_nll(1.0, 0.5))
+        nll = float(estimator({"a": 1.0, "b": 0.5}))
+        assert nll == pytest.approx(expected_nll(1.0, 0.5))
         gradient = estimator.gradient({"a": 1.0, "b": 0.5})
         step = 1e-6
         assert gradient["a"] == pytest.approx(
@@ -456,15 +461,15 @@ def describe_UnbinnedNLL():
             (expected_nll(1.0, 0.5 + step) - expected_nll(1.0, 0.5 - step)) / (2 * step)
         )
 
-    @pytest.mark.parametrize("backend", ["jax", "numpy"])
+    @pytest.mark.parametrize("backend", ["jax", "numpy", "tensorflow"])
     def it_ignores_unused_data_columns(backend: str):
         x, a = sp.symbols("x a")
         function = create_parametrized_function(a * x, {a: 1.0}, backend=backend)
         data = {"x": np.ones(3), "label": np.array(["a", "b", "c"])}
         phsp = {**data, "weights": np.full(3, fill_value=2.0)}
         estimator = UnbinnedNLL(function, data, phsp)
-        assert estimator({"a": 3.0}) == pytest.approx(3 * np.log(2))
-        if backend == "jax":
+        assert float(estimator({"a": 3.0})) == pytest.approx(3 * np.log(2))
+        if backend != "numpy":
             assert estimator.gradient({"a": 3.0}) == pytest.approx({"a": 0}, abs=1e-6)
 
     def it_does_not_modify_the_phase_space_sample():
