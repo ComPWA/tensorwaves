@@ -72,12 +72,21 @@ class _ElementWiseFunction:
             import numba  # ruff:ignore[import-outside-top-level]
         except ImportError:  # pragma: no cover
             raise_missing_module_error("numba", extras_require="numba")
+        self.__scalar_function = kernel
         self.__kernel: Any = numba.njit(error_model="numpy")(kernel)
         self.__used_arguments = used_arguments
         self.__create_fallback = create_fallback
         self.__get_fallback = cache(self.__find_fallback)
         self.__get_output_type = cache(self.__compile)
         self.__create_loop = cache(partial(_create_loop, self.__kernel))
+
+    def __reduce__(self) -> tuple:
+        """Leave out the compiled code, because it cannot be pickled."""
+        return type(self), (
+            self.__scalar_function,
+            self.__used_arguments,
+            self.__create_fallback,
+        )
 
     def __call__(self, *args: Any) -> Any:
         inputs = self.__remove_unused_arguments(args)

@@ -1,13 +1,15 @@
+# ruff: file-ignore[suspicious-pickle-import, suspicious-pickle-usage]
 # cspell:ignore ufuncs
 from __future__ import annotations
 
+import pickle
 from typing import NoReturn
 
 import numpy as np
 import pytest
 import sympy as sp
 
-from tensorwaves.function._numba import compile_element_wise
+from tensorwaves.function._numba import _ElementWiseFunction, compile_element_wise
 from tensorwaves.function.sympy import create_function, create_parametrized_function
 
 
@@ -75,6 +77,18 @@ def describe_compile_element_wise():
         )
         p = np.arange(8.0).reshape(2, 4)
         np.testing.assert_allclose(function(p), [0.5, 4.5])
+
+
+def _square(x: float) -> float:
+    return x**2
+
+
+def it_can_be_pickled_after_compilation():
+    """Downstream packages cache functions to disk with :mod:`!cloudpickle`."""
+    function = _ElementWiseFunction(_square, None, None)
+    x = np.array([1.0, 2.0])
+    function(x)
+    np.testing.assert_allclose(pickle.loads(pickle.dumps(function))(x), x**2)
 
 
 def describe_create_function():
