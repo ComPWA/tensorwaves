@@ -35,7 +35,7 @@ classifiers = [
 dependencies = [
     "PyYAML>=5.1",  # https://stackoverflow.com/a/55171433
     "attrs>=20.1.0",  # https://www.attrs.org/en/stable/api.html#attrs.define
-    "iminuit>=2.0",
+    "iminuit>=2.34",
     "numpy",
     "rich",
     "sympy>=1.9",  # lambdify cse

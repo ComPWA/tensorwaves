@@ -204,6 +204,88 @@ def describe_ChiSquared():
             assert gradient == pytest.approx({"b": 6 * default_value + 10})
         assert trace_count == 1, "gradient was recompiled for a derived function"
 
+    def it_computes_the_hessian_in_parameter_order():
+        x, z, a = sp.symbols("x z a")
+        function = create_parametrized_function(
+            expression=sp.Abs(z) ** 2 * x + a * sp.re(z),
+            parameters={z: 1j, a: 1.0},
+            backend="jax",
+        )
+        estimator = ChiSquared(
+            function,
+            domain={"x": np.ones(1)},
+            observed_values=np.zeros(1),
+        )
+
+        def expected_hessian(re: float, im: float, a: float) -> np.ndarray:
+            f = re**2 + im**2 + a * re
+            gradient = np.array([2 * re + a, 2 * im, re])
+            curvature = np.array([[2, 0, 1], [0, 2, 0], [1, 0, 0]])
+            return 2 * np.outer(gradient, gradient) + 2 * f * curvature
+
+        expected = expected_hessian(0.5, -2.0, 3.0)
+        hessian = estimator.hessian({"z": 0.5 - 2j, "a": 3.0})
+        np.testing.assert_allclose(hessian, expected)
+        hessian = estimator.hessian({"z": np.array(0.5 - 2j), "a": np.array(3.0)})  # ty:ignore[invalid-argument-type]
+        np.testing.assert_allclose(hessian, expected)
+        hessian = estimator.hessian({"a": 3.0, "z": 0.5 - 2j})
+        order = [2, 0, 1]
+        np.testing.assert_allclose(hessian, expected[np.ix_(order, order)])
+
+    @pytest.mark.parametrize("chunk_size", [1, 2, 3, 5])
+    def it_computes_the_same_hessian_in_chunks(chunk_size):
+        x, z, a = sp.symbols("x z a")
+        function = create_parametrized_function(
+            expression=sp.Abs(z) ** 2 * x + a * sp.re(z),
+            parameters={z: 1j, a: 1.0},
+            backend="jax",
+        )
+        data = {"x": np.linspace(1, 2, num=4)}
+        parameters = {"z": 0.5 - 2j, "a": 3.0}
+        expected_estimator = ChiSquared(
+            function,
+            domain=data,
+            observed_values=np.zeros(4),
+        )
+        expected = expected_estimator.hessian(parameters)
+        estimator = ChiSquared(
+            function,
+            domain=data,
+            observed_values=np.zeros(4),
+            hessian_chunk_size=chunk_size,
+        )
+        np.testing.assert_allclose(estimator.hessian(parameters), expected)
+
+    def it_rejects_a_chunk_size_below_one():
+        x, a = sp.symbols("x a")
+        function = create_parametrized_function(
+            expression=a * x,
+            parameters={a: 1.0},
+            backend="jax",
+        )
+        with pytest.raises(ValueError, match="at least 1"):
+            ChiSquared(
+                function,
+                domain={"x": np.ones(3)},
+                observed_values=np.zeros(3),
+                hessian_chunk_size=0,
+            )
+
+    def it_has_no_hessian_for_numpy():
+        x, a = sp.symbols("x a")
+        function = create_parametrized_function(
+            expression=a * x,
+            parameters={a: 1.0},
+            backend="numpy",
+        )
+        estimator = ChiSquared(
+            function,
+            domain={"x": np.ones(3)},
+            observed_values=np.zeros(3),
+        )
+        with pytest.raises(NotImplementedError, match="back-end numpy"):
+            estimator.hessian({"a": 1.0})
+
     def it_does_not_keep_the_function_alive():
         x, a = sp.symbols("x a")
         function = create_parametrized_function(a * x, {a: 1.0}, backend="jax")
@@ -632,6 +714,34 @@ def describe_UnbinnedNLL():
             estimator = UnbinnedNLL(function, data, data)
             assert float(estimator({"a": 1.0})) == pytest.approx(expected)
 
+    @pytest.mark.parametrize("hessian_chunk_size", [None, 1])
+    def it_accepts_constant_columns_in_derivatives(hessian_chunk_size: int | None):
+        a, b, x, y = sp.symbols("a b x y")
+        function = create_parametrized_function(
+            expression=a * x * y + b,
+            parameters={a: 1.0, b: 0.5},
+            backend="jax",
+        )
+        array, constant = np.array([0.5, 1.0, 2.0]), np.array(3.0)
+        parameters = {"a": 1.5, "b": 0.7}
+        estimator, expected = (
+            UnbinnedNLL(
+                function,
+                data={"x": x_values, "y": array},
+                phsp={"x": x_values, "y": array},
+                hessian_chunk_size=hessian_chunk_size,
+            )
+            for x_values in (constant, np.full_like(array, constant))
+        )
+        expected_gradient = {
+            name: complex(value)
+            for name, value in expected.gradient(parameters).items()
+        }
+        assert estimator.gradient(parameters) == pytest.approx(expected_gradient)
+        np.testing.assert_allclose(
+            estimator.hessian(parameters), expected.hessian(parameters)
+        )
+
     def it_rejects_data_without_arrays():
         a, x = sp.symbols("a x")
         function = create_parametrized_function(a * x, {a: 1.0}, backend="numpy")
@@ -650,7 +760,7 @@ def describe_UnbinnedNLL():
         with pytest.raises(ValueError, match="Expected 7 intensities"):
             estimator({"a": value})
 
-    def it_rejects_array_valued_parameters_in_the_gradient():
+    def it_rejects_array_valued_parameters_in_derivatives():
         pytest.importorskip("jax")
         x, a, b = sp.symbols("x a b")
         function = create_parametrized_function(a * x + b, {a: 1.0, b: 0.5}, "jax")
@@ -662,6 +772,8 @@ def describe_UnbinnedNLL():
         ):
             with pytest.raises(ValueError, match=r"scalar parameter values.* for a$"):
                 estimator.gradient(parameters)  # ty:ignore[invalid-argument-type]
+            with pytest.raises(ValueError, match=r"scalar parameter values.* for a$"):
+                estimator.hessian(parameters)  # ty:ignore[invalid-argument-type]
 
     def it_matches_jax_vmap_for_batched_evaluation():
         # cspell:ignore vmap vmapped
