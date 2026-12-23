@@ -16,8 +16,7 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     """Skip tests that require TensorFlow if it is not installed.
 
     Tests that are parametrized over a TensorFlow backend are marked automatically.
-    TensorFlow has no wheels for Python 3.14 and higher yet, see
-    https://github.com/tensorflow/tensorflow/issues/102890.
+    TensorFlow has no wheels for Python 3.15 and higher yet.
     """
     for item in items:
         callspec = getattr(item, "callspec", None)
