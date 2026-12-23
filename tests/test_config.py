@@ -249,3 +249,24 @@ print(jax.config.x64_enabled)
         backend: Any = "numpy"
         with pytest.raises(ValueError, match="'jax' or 'tensorflow', not 'numpy'"):
             initialize(backend)
+
+
+def it_fuses_jax_functions_with_many_parameters_into_one_loop():
+    """Fail if XLA renames or removes the option that raises its fusion limit."""
+    environment = os.environ.copy()
+    environment.pop("XLA_FLAGS", None)
+    code = """
+import numpy as np
+import sympy as sp
+from tensorwaves.function.sympy import create_function
+
+x, *parameters = sp.symbols("x a:200")
+expression = sp.Add(*[a * x**i for i, a in enumerate(parameters, 1)])
+function = create_function(expression, backend="jax")
+values = {str(a): 1.0 for a in parameters}
+data = {"x": np.linspace(0, 1, num=1_000), **values}
+args = [data[name] for name in function.argument_order]
+compiled = function.function.lower(*args).compile()
+print(compiled.as_text().count(" fusion("))
+"""
+    assert _run(code, env=environment) == "1"

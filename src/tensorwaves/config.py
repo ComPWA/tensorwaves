@@ -96,8 +96,31 @@ def _initialize_jax() -> ModuleType:
         if precision is None:
             precision = _precision_from_flag(os.environ.get("JAX_ENABLE_X64", "1"))
         _set_jax_precision(jax, precision)
+        os.environ["XLA_FLAGS"] = _raise_fusion_limit(os.environ.get("XLA_FLAGS", ""))
         _jax_config.initialized = True
     return jax
+
+
+def _raise_fusion_limit(xla_flags: str) -> str:
+    """Allow XLA to fuse functions with many parameters into one loop over the events.
+
+    By default, XLA stops fusing operations on CPU if the resulting loop takes too many
+    arguments. It then writes each intermediate result to memory, which makes amplitude
+    models with tens of parameters more than ten times slower for large data samples.
+    XLA reads these flags when JAX initializes its backend, so they have no effect if
+    JAX has already been used for a computation. Existing backend options are respected.
+
+    >>> _raise_fusion_limit("")
+    '--xla_backend_extra_options=xla_cpu_max_fusion_operands=1000'
+    >>> _raise_fusion_limit("--xla_dump_to=/tmp/xla")
+    '--xla_dump_to=/tmp/xla --xla_backend_extra_options=xla_cpu_max_fusion_operands=1000'
+    >>> _raise_fusion_limit("--xla_backend_extra_options=some_option=1")
+    '--xla_backend_extra_options=some_option=1'
+    """
+    if "--xla_backend_extra_options" in xla_flags:
+        return xla_flags
+    option = "--xla_backend_extra_options=xla_cpu_max_fusion_operands=1000"
+    return f"{xla_flags} {option}".strip()
 
 
 def _set_jax_precision(jax: ModuleType, precision: Precision) -> None:
