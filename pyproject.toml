@@ -119,6 +119,7 @@ test = [
     "pytest-benchmark",
     "pytest-cov",
     "pytest-describe",
+    "tensorwaves[scipy]",
     { include-group = "test-types" },
 ]
 test-types = [
@@ -129,7 +130,7 @@ test-types = [
 types = [
     "numba",
     "sphinx-api-relink",
-    "tensorwaves[jax,pwa,tf]",
+    "tensorwaves[jax,pwa,scipy,tf]",
     "types-PyYAML",
     "types-requests",
     "types-tensorflow",
