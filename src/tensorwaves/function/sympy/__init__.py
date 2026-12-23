@@ -261,11 +261,35 @@ def lambdify(  # ruff:ignore[complex-structure, too-many-return-statements]
         )
 
     def numba_lambdify() -> Callable:
-        return _sympy_lambdify(
+        def numpy_lambdify() -> Callable:
+            return _sympy_lambdify(
+                expression,
+                symbols,
+                use_cse=use_cse,
+                modules="numpy",
+            )
+
+        if use_jit is False:
+            return numpy_lambdify()
+        from tensorwaves.function._numba import (
+            compile_element_wise,
+            get_kernel_functions,
+        )
+
+        from ._printer import NumbaPrinter
+
+        kernel = _sympy_lambdify(
             expression,
             symbols,
+            modules=[get_kernel_functions(), "numpy"],
+            printer=NumbaPrinter(),
             use_cse=use_cse,
-            modules="numpy",
+        )
+        free_symbols = _get_free_symbols(expression)
+        return compile_element_wise(
+            kernel,
+            used_arguments=[symbol in free_symbols for symbol in symbols],
+            create_fallback=numpy_lambdify,
         )
 
     def tensorflow_lambdify() -> Callable:
@@ -289,7 +313,7 @@ def lambdify(  # ruff:ignore[complex-structure, too-many-return-statements]
         if backend == "jax":
             return jit_compile(jax_lambdify())
         if backend == "numba":
-            return jit_compile(numba_lambdify())
+            return numba_lambdify()
         if backend == "tensorflow":
             return jit_compile(tensorflow_lambdify())
 
@@ -297,7 +321,7 @@ def lambdify(  # ruff:ignore[complex-structure, too-many-return-statements]
         if any("jax" in x.__name__ for x in backend):
             return jit_compile(jax_lambdify())
         if any("numba" in x.__name__ for x in backend):
-            return jit_compile(numba_lambdify())
+            return numba_lambdify()
         if any("tensorflow" in x.__name__ or "tf" in x.__name__ for x in backend):
             return jit_compile(tensorflow_lambdify())
 
@@ -314,7 +338,7 @@ def lambdify(  # ruff:ignore[complex-structure, too-many-return-statements]
 def _sympy_lambdify(
     expression: sp.Expr,
     symbols: Sequence[sp.Basic],
-    modules: str | tuple | dict,
+    modules: str | tuple | dict | list,
     use_cse: bool,
     printer: Printer | None = None,
 ) -> Callable:
@@ -381,6 +405,8 @@ def fast_lambdify(  # ruff:ignore[too-many-parameters]
             sub_expression, symbols, backend, use_cse=use_cse, use_jit=use_jit
         )
         sub_functions.append(sub_function)
+    if backend == "numba":
+        use_jit = False  # only the sub-functions operate element-wise
     jit_compile = get_jit_compile_decorator(backend, use_jit=use_jit)
 
     @jit_compile

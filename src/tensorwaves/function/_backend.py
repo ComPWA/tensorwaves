@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from functools import partial
 from typing import TYPE_CHECKING
 from warnings import warn
 
@@ -85,10 +84,12 @@ def jit_compile(backend: str) -> Callable[[Callable[P, T]], Callable[P, T]]:
 
     if backend == "numba":
         try:
-            import numba
+            import numba  # ruff:ignore[unused-import]
         except ImportError:  # pragma: no cover
             raise_missing_module_error("numba", extras_require="numba")
-        return partial(numba.jit, forceobj=True, parallel=True)  # ty:ignore[invalid-argument-type]
+        from tensorwaves.function._numba import compile_element_wise
+
+        return compile_element_wise
 
     msg = f"Backend {backend} does not yet support JIT compilation"
     warn(msg, category=UserWarning, stacklevel=3)
