@@ -5165,6 +5165,7 @@ notebooks = [
 ]
 style = [
     { name = "black" },
+    { name = "cloudpickle" },
     { name = "ipympl" },
     { name = "ipython" },
     { name = "matplotlib" },
@@ -5194,12 +5195,14 @@ test = [
     { name = "tensorwaves", extra = ["scipy"] },
 ]
 test-types = [
+    { name = "cloudpickle" },
     { name = "ipython" },
     { name = "pytest" },
     { name = "pytest-mock" },
 ]
 types = [
     { name = "black" },
+    { name = "cloudpickle" },
     { name = "ipympl" },
     { name = "ipython" },
     { name = "matplotlib" },
@@ -5336,6 +5339,7 @@ notebooks = [
 ]
 style = [
     { name = "black" },
+    { name = "cloudpickle" },
     { name = "ipympl" },
     { name = "ipython" },
     { name = "matplotlib" },
@@ -5365,12 +5369,14 @@ test = [
     { name = "tensorwaves", extras = ["scipy"] },
 ]
 test-types = [
+    { name = "cloudpickle" },
     { name = "ipython" },
     { name = "pytest" },
     { name = "pytest-mock" },
 ]
 types = [
     { name = "black" },
+    { name = "cloudpickle" },
     { name = "ipympl" },
     { name = "ipython" },
     { name = "matplotlib" },
