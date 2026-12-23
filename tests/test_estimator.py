@@ -319,3 +319,14 @@ def describe_UnbinnedNLL():
             assert isinstance(par_error, float)
             assert abs(par_values[par_name] - par_value) < 4.0 * par_error
             assert par_value == pytest.approx(par_values[par_name], rel=0.1)
+
+    @pytest.mark.parametrize("backend", ["jax", "numba", "numpy", "tensorflow"])
+    def it_accepts_constant_columns_in_any_order(backend: str):
+        """Cached sub-expressions that do not depend on the data are scalars."""
+        a, x, y = sp.symbols("a x y")
+        function = create_parametrized_function(a * x * y, {a: 1.0}, backend)
+        array, constant = np.array([0.5, 1.0, 2.0]), np.array(3.0)
+        expected = 3 * np.log(3.5) - np.log(27)
+        for data in [{"x": constant, "y": array}, {"y": array, "x": constant}]:
+            estimator = UnbinnedNLL(function, data, data)
+            assert float(estimator({"a": 1.0})) == pytest.approx(expected)

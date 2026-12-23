@@ -16,9 +16,22 @@ if TYPE_CHECKING:
 
 
 def get_number_of_events(four_momenta: DataSample) -> int:
+    """Get the length of the first column that is an array.
+
+    Columns can also be scalars, for instance if a cached sub-expression is constant.
+
+    >>> get_number_of_events({"f0": np.array(2.0), "x": np.ones(5)})
+    5
+    >>> get_number_of_events({})
+    0
+    """
     if len(four_momenta) == 0:
         return 0
-    return len(next(iter(four_momenta.values())))
+    for column in four_momenta.values():
+        if np.ndim(column) > 0:
+            return len(column)
+    msg = "Cannot determine the number of events, because all columns are scalars"
+    raise ValueError(msg)
 
 
 def merge_events(sample1: DataSample, sample2: DataSample) -> DataSample:

@@ -14,6 +14,7 @@ from tensorwaves.data import (
     TFUniformRealNumberGenerator,
     _generate_without_progress_bar,
     finalize_progress_bar,
+    get_number_of_events,
 )
 from tensorwaves.function.sympy import create_function
 from tensorwaves.interface import (
@@ -144,3 +145,9 @@ def describe_generate_without_progress_bar():
         generator = SilentGenerator()
         sample = _generate_without_progress_bar(generator, 10, NumpyUniformRNG())
         assert sample == {"x": 1}
+
+
+def describe_get_number_of_events():
+    def it_rejects_data_without_arrays():
+        with pytest.raises(ValueError, match="all columns are scalars"):
+            get_number_of_events({"x": np.array(3.0)})
