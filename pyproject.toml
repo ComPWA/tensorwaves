@@ -115,6 +115,7 @@ style = [
     { include-group = "types" },
 ]
 test = [
+    "cloudpickle",
     "phasespace>=2.0.0",
     "pyarrow",
     "pytest-benchmark",

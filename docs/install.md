@@ -57,6 +57,12 @@ The `phsp` and `pwa` extras generate phase space samples with NumPy and do not i
 
 TensorFlow does not support Python 3.15 and higher yet, so on those versions the `tf` extra installs nothing and the TensorFlow backend is unavailable. Use NumPy, JAX, or Numba instead.
 
+<!-- cspell:ignore workqueue -->
+
+## Threading with Numba
+
+Numba functions evaluate events in parallel. If you call them from several Python threads at the same time, make sure that Numba uses a [thread-safe threading layer](https://numba.readthedocs.io/en/stable/user/threading-layer.html), such as `omp` or `tbb`. Numba falls back to `workqueue` if neither is available, and concurrent calls then terminate the Python process.
+
 ## Backend precision
 
 TensorWaves uses 64-bit precision for JAX and TensorFlow by default. Configure 32-bit precision before creating backend arrays or TensorWaves functions with:

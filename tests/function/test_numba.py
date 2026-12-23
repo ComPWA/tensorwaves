@@ -1,15 +1,15 @@
-# ruff: file-ignore[suspicious-pickle-import, suspicious-pickle-usage]
 # cspell:ignore ufuncs
 from __future__ import annotations
 
-import pickle
 from typing import NoReturn
 
+import cloudpickle
 import numpy as np
 import pytest
 import sympy as sp
 
-from tensorwaves.function._numba import _ElementWiseFunction, compile_element_wise
+from tensorwaves.function._backend import jit_compile
+from tensorwaves.function._numba import compile_element_wise
 from tensorwaves.function.sympy import create_function, create_parametrized_function
 
 
@@ -79,19 +79,39 @@ def describe_compile_element_wise():
         np.testing.assert_allclose(function(p), [0.5, 4.5])
 
 
-def _square(x: float) -> float:
-    return x**2
-
-
-def it_can_be_pickled_after_compilation():
-    """Downstream packages cache functions to disk with :mod:`!cloudpickle`."""
-    function = _ElementWiseFunction(_square, None, None)
-    x = np.array([1.0, 2.0])
-    function(x)
-    np.testing.assert_allclose(pickle.loads(pickle.dumps(function))(x), x**2)
+def describe_jit_compile():
+    def it_supports_reductions():
+        x = np.array([1.0, 2.0, 5.0])
+        function = jit_compile("numba")(lambda x: x / np.sum(x))
+        np.testing.assert_allclose(function(x), x / 8)
 
 
 def describe_create_function():
+    @pytest.mark.parametrize("is_compiled", [False, True])
+    def it_supports_cloudpickle(is_compiled: bool):
+        """Downstream packages cache functions to disk with :mod:`!cloudpickle`."""
+        a, x = sp.symbols("a x")
+        function = create_parametrized_function(a * x**2, {a: 2.0}, backend="numba")
+        data = {"x": np.array([1.0, 2.0])}
+        if is_compiled:
+            function(data)
+        imported_function = cloudpickle.loads(cloudpickle.dumps(function))
+        np.testing.assert_allclose(imported_function(data), [2.0, 8.0])
+
+    @pytest.mark.parametrize("reduction", ["sum", "mean", "max"])
+    @pytest.mark.parametrize("arguments", ["", ", axis=0"])
+    def it_evaluates_reductions_over_all_events(reduction: str, arguments: str):
+        class Reduction(sp.Expr):
+            def _numpycode(self, printer, *_) -> str:
+                printer.module_imports["numpy"].add(reduction)
+                return f"{reduction}({printer._print(self.args[0])}{arguments})"
+
+        x = sp.Symbol("x")
+        data = {"x": np.array([1.0, 2.0, 5.0])}
+        function = create_function(x / Reduction(x), backend="numba")
+        expected = data["x"] / getattr(np, reduction)(data["x"])
+        np.testing.assert_allclose(function(data), expected)
+
     @pytest.mark.parametrize("dtype", [complex, float])
     @pytest.mark.parametrize(
         "create_expression",

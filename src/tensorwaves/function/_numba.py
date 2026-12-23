@@ -6,11 +6,13 @@ computation for a **single event** and evaluate that in a parallel loop over all
 This requires no intermediate arrays.
 """
 
-# cspell:ignore ascontiguousarray biufc
+# cspell:ignore ascontiguousarray biufc sinc ufunc ufuncs
 from __future__ import annotations
 
+import builtins
 from functools import cache, partial, wraps
 from math import prod
+from types import CodeType, FunctionType
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -25,6 +27,42 @@ _SINGLE_PRECISION = {
     np.dtype("float64"): np.dtype("float32"),
     np.dtype("complex128"): np.dtype("complex64"),
 }
+
+_ELEMENT_WISE_FUNCTIONS = {abs, bool, complex, float, int}
+_ELEMENT_WISE_FUNCTIONS |= {np.angle, np.imag, np.real, np.sinc, np.where}
+"""Element-wise functions that are not a NumPy `~numpy.ufunc`."""
+
+
+def is_element_wise(function: Callable) -> bool:
+    """Check if a lambdified function only calls functions known to be element-wise.
+
+    Numba can compile reductions such as `numpy.sum` for scalars, but they then return
+    the value of a single event instead of a reduction over all events.
+
+    >>> from numpy import exp, sum
+    >>> is_element_wise(lambda x: exp(x) + 1)
+    True
+    >>> is_element_wise(lambda x: x / sum(x))
+    False
+    """
+    if not isinstance(function, FunctionType):
+        return False
+    code = function.__code__
+    if any(isinstance(constant, CodeType) for constant in code.co_consts):
+        return False
+    namespace = {**vars(builtins), **function.__globals__}
+    return all(
+        name in get_kernel_functions() or _is_element_wise_object(namespace.get(name))
+        for name in code.co_names
+    )
+
+
+def _is_element_wise_object(obj: Any) -> bool:
+    if isinstance(obj, np.ufunc):
+        return obj.signature is None  # generalized ufuncs operate on array axes
+    if isinstance(obj, (bool, int, float, complex)):
+        return True
+    return any(obj is function for function in _ELEMENT_WISE_FUNCTIONS)
 
 
 def compile_element_wise(

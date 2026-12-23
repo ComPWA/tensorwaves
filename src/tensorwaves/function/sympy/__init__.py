@@ -274,6 +274,7 @@ def lambdify(  # ruff:ignore[complex-structure, too-many-return-statements]
         from tensorwaves.function._numba import (
             compile_element_wise,
             get_kernel_functions,
+            is_element_wise,
         )
 
         from ._printer import NumbaPrinter
@@ -285,6 +286,8 @@ def lambdify(  # ruff:ignore[complex-structure, too-many-return-statements]
             printer=NumbaPrinter(),
             use_cse=use_cse,
         )
+        if not is_element_wise(kernel):
+            return numpy_lambdify()
         free_symbols = _get_free_symbols(expression)
         return compile_element_wise(
             kernel,
