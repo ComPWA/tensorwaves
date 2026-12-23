@@ -86,3 +86,34 @@ class TensorflowPrinter(CustomNumPyPrinter):
         super().__init__()
         self.known_functions["ArraySize"] = "len"
         self.printmethod = "_tensorflow_code"
+
+    def _print_Pow(self, expr: sp.Pow, rational: bool = False) -> str:  # ruff:ignore[non-lowercase-function-name]
+        """Print integer powers as multiplications.
+
+        TensorFlow otherwise computes powers of complex numbers with logarithms and
+        trigonometric functions, also if they are compiled with XLA.
+        """
+        exponent = expr.exp
+        if exponent.is_Number and exponent.is_finite and exponent == int(exponent):
+            exponent = int(exponent)
+            if exponent not in {0, 1}:
+                return f"integer_power({self._print(expr.base)}, {exponent})"
+        return super()._print_Pow(expr, rational=rational)
+
+
+def integer_power(base: Any, exponent: int) -> Any:
+    """Compute an integer power through repeated squaring.
+
+    >>> integer_power(2.0, 5), integer_power(2.0, -2)
+    (32.0, 0.25)
+    """
+    if exponent == 0:
+        return base**0
+    result = base
+    remainder = abs(exponent) - 1
+    while remainder:
+        if remainder % 2:
+            result = result * base  # ruff:ignore[non-augmented-assignment]
+        base = base * base  # ruff:ignore[non-augmented-assignment]
+        remainder //= 2
+    return 1 / result if exponent < 0 else result
