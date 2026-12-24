@@ -2,14 +2,16 @@
 
 All estimators have to implement the `.Estimator` interface.
 
-On the JAX and TensorFlow backends, estimators keep the data as it was at construction.
-On the JAX backend, they also JIT-compile their analytic gradient and Hessian.
-Estimators of the same type share the compiled derivatives if their functions are the
-same or derived from each other through `~.ParametrizedFunction.with_parameters`.
+On the JAX and TensorFlow backends, estimators keep the data as it was at construction
+and JIT-compile their analytic gradient. On the JAX backend, they also JIT-compile their
+analytic Hessian. Estimators of the same type share the compiled derivatives if their
+functions are the same or derived from each other through
+`~.ParametrizedFunction.with_parameters`.
 """
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from functools import cache
 from typing import TYPE_CHECKING, Any, Literal, get_args, overload
 
@@ -18,7 +20,11 @@ import numpy as np
 from tensorwaves.config import initialize
 from tensorwaves.data._data_sample import get_number_of_events
 from tensorwaves.data.transform import SympyDataTransformer
-from tensorwaves.function._backend import find_function, get_jit_compile_decorator
+from tensorwaves.function._backend import (
+    _convert_to_tensors,
+    find_function,
+    get_jit_compile_decorator,
+)
 from tensorwaves.function.sympy import create_parametrized_function, prepare_caching
 from tensorwaves.interface import (
     Array,
@@ -32,7 +38,8 @@ from tensorwaves.interface import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Hashable, Iterable, Mapping
+    import logging
+    from collections.abc import Callable, Generator, Hashable, Iterable, Mapping
 
     import sympy as sp
 
@@ -185,6 +192,17 @@ def gradient_creator(
 
         return conjugated_gradient
 
+    if backend == "tensorflow":
+        gradient = _differentiate_tensorflow(function)
+
+        def tensorflow_gradient(
+            parameters: Mapping[str, ParameterValue],
+        ) -> dict[str, ParameterValue]:
+            (tensors,) = _convert_to_tensors([_coerce_parameter_types(parameters)])
+            return _to_numpy(gradient(tensors))
+
+        return tensorflow_gradient
+
     def raise_gradient_not_implemented(
         parameters: Mapping[str, ParameterValue],
     ) -> dict[str, ParameterValue]:
@@ -192,6 +210,53 @@ def gradient_creator(
         raise NotImplementedError(msg)
 
     return raise_gradient_not_implemented
+
+
+def _differentiate_tensorflow(function: Callable[..., Any]) -> Callable[..., Any]:
+    """Differentiate a real-valued function with respect to its first argument.
+
+    TensorFlow defines the gradient for a complex-valued parameter as ∂f/∂x + i∂f/∂y, so
+    unlike with :func:`jax.grad`, it does not have to be conjugated.
+    """
+    initialize("tensorflow")
+    import tensorflow as tf  # ruff:ignore[import-outside-top-level]
+
+    def gradient(parameters: Mapping[str, Any], *args: Any) -> dict[str, Any]:
+        parameters = dict(parameters)
+        with tf.GradientTape(watch_accessed_variables=False) as tape:
+            tape.watch(parameters)
+            value = function(parameters, *args)
+        with _ignore_cast_warnings():
+            return tape.gradient(
+                value,
+                parameters,
+                unconnected_gradients=tf.UnconnectedGradients.ZERO,
+            )
+
+    return gradient
+
+
+@contextmanager
+def _ignore_cast_warnings() -> Generator[None]:
+    """Hide warnings about discarded imaginary parts.
+
+    The gradient for a real parameter in a complex expression **is** the real part.
+    """
+    import tensorflow as tf  # ruff:ignore[import-outside-top-level]
+
+    def is_relevant(record: logging.LogRecord) -> bool:
+        return "You are casting an input of type" not in record.getMessage()
+
+    logger = tf.get_logger()
+    logger.addFilter(is_relevant)
+    try:
+        yield
+    finally:
+        logger.removeFilter(is_relevant)
+
+
+def _to_numpy(gradient: Mapping[str, Any], /) -> dict[str, ParameterValue]:
+    return {name: value.numpy() for name, value in gradient.items()}
 
 
 def _jit_compile(function: Callable, backend: EstimatorBackend) -> Callable:
@@ -276,7 +341,7 @@ def _create_gradient(
     backend: EstimatorBackend,
 ) -> Callable[..., dict[str, ParameterValue]]:
     """Create a JIT-compiled gradient of an estimator core, w.r.t. its parameters."""
-    if backend != "jax":
+    if backend not in {"jax", "tensorflow"}:
 
         def raise_gradient_not_implemented(
             parameters: Mapping[str, ParameterValue],
@@ -288,6 +353,10 @@ def _create_gradient(
         return raise_gradient_not_implemented
 
     def compile_gradient() -> Callable:
+        if backend == "tensorflow":
+            objective = _create_objective(create_core, function, backend)
+            return _jit_compile(_differentiate_tensorflow(objective), backend)
+
         initialize("jax")
         import jax  # ruff:ignore[import-outside-top-level]
 
@@ -305,9 +374,10 @@ def _create_gradient(
         *data_args: DataSample | Array | float | None,
     ) -> dict[str, ParameterValue]:
         _validate_scalar_parameters(parameters)
-        return _conjugate_complex_gradient(
-            compiled_gradient(parameters, function.parameters, *data_args)
-        )
+        gradient = compiled_gradient(parameters, function.parameters, *data_args)
+        if backend == "tensorflow":
+            return _to_numpy(gradient)
+        return _conjugate_complex_gradient(gradient)
 
     return gradient
 
