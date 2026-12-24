@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from tensorwaves.function._parameters import validate_parameter_names
+
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
@@ -19,6 +21,7 @@ class ParameterFlattener:
     """
 
     def __init__(self, parameters: Mapping[str, ParameterValue]) -> None:
+        validate_parameter_names(parameters)
         self.__real_imag_to_complex_name: dict[str, str] = {}
         self.__complex_to_real_imag_name: dict[str, tuple[str, str]] = {}
         self.__parameter_names = tuple(parameters)

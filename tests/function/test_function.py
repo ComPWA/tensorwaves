@@ -112,6 +112,14 @@ def describe_ParametrizedBackendFunction():
         ):
             func.with_parameters({"c": 1.0})
 
+    def it_rejects_symbolic_parameter_names():
+        a, x = sp.symbols("a x")
+        function = create_parametrized_function(a * x, {a: 1.0}, backend="numpy")
+        with pytest.raises(TypeError, match=r"got a \(Symbol\)"):
+            function({"x": np.ones(3)}, {a: 2.0})
+        with pytest.raises(TypeError, match=r"got a \(Symbol\)"):
+            function.with_parameters({a: 2.0})
+
 
 def describe_PositionalArgumentFunction():
     def it_requires_unique_argument_names():

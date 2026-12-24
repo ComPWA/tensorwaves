@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import attrs
 from attrs import field, frozen
 
+from tensorwaves.function._parameters import validate_parameter_names
 from tensorwaves.interface import (
     Array,
     Function,
@@ -178,6 +179,7 @@ class ParametrizedBackendFunction(ParametrizedFunction[FunctionInput, Array]):
         return new_function
 
     def __validate_parameters(self, parameters: Mapping[str, ParameterType]) -> None:
+        validate_parameter_names(parameters)
         over_defined = set(parameters) - set(self.__parameters)
         if over_defined:
             sep = "\n    "

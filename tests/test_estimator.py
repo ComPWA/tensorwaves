@@ -306,6 +306,15 @@ def describe_ChiSquared():
         with pytest.raises(ValueError, match="do not exist in function arguments"):
             estimator.gradient({"c": 1.0})
 
+    @pytest.mark.parametrize("backend", ["jax", "numpy", "tensorflow"])
+    @pytest.mark.parametrize("method", ["__call__", "gradient", "hessian"])
+    def it_rejects_symbolic_parameter_names(backend: str, method: str):
+        x, a = sp.symbols("x a")
+        function = create_parametrized_function(a * x, {a: 1.0}, backend=backend)
+        estimator = ChiSquared(function, {"x": np.ones(3)}, np.zeros(3))
+        with pytest.raises(TypeError, match=r"got a \(Symbol\)"):
+            getattr(estimator, method)({a: 1.0})
+
     @pytest.mark.parametrize("backend", ["jax", "numpy"])
     @pytest.mark.parametrize("to_complex", [complex, np.complex64, np.array])
     def it_preserves_complex_parameter_values(backend: str, to_complex: Callable):
