@@ -173,6 +173,29 @@ def describe_gradient_creator():
             gradient(parameters)
 
     @pytest.mark.parametrize("backend", ["jax", "tensorflow"])
+    @pytest.mark.parametrize(
+        ("expression", "message"),
+        [
+            (sp.Symbol("a") * sp.Symbol("x"), r"shape:? \(3,\)"),
+            (sp.Symbol("a") * (1 + sp.I), "complex"),
+        ],
+        ids=["array", "complex"],
+    )
+    def it_requires_a_single_real_number(
+        backend: EstimatorBackend, expression: sp.Expr, message: str
+    ):
+        function = create_parametrized_function(
+            expression, {sp.Symbol("a"): 1.0}, backend=backend
+        )
+        data = {"x": np.array([1.0, 2.0, 3.0])}
+        gradient = gradient_creator(
+            lambda p: function(data, p),  # ty:ignore[invalid-argument-type]
+            backend=backend,
+        )
+        with pytest.raises(TypeError, match=message):
+            gradient({"a": 1.0})
+
+    @pytest.mark.parametrize("backend", ["jax", "tensorflow"])
     def it_rejects_symbolic_parameter_names(backend: EstimatorBackend):
         gradient = gradient_creator(Function1D(a=3, b=-2, c=-7), backend=backend)
         with pytest.raises(TypeError, match=r"got x \(Symbol\)"):
