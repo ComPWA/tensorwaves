@@ -220,7 +220,7 @@ intersphinx_mapping = {
     "scipy": (get_scipy_url(), None),
     "sympy": ("https://docs.sympy.org/latest", None),
     "tensorflow": (get_tensorflow_url(), "tensorflow.inv"),
-    "torch": ("https://docs.pytorch.org/docs/stable", None),
+    "torch": (f"https://docs.pytorch.org/docs/{pin_minor('torch')}", None),
 }
 mermaid_height = "auto"  # do not stretch diagrams to the default 500px
 mermaid_init_config = {
