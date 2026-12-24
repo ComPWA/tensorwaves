@@ -14,6 +14,7 @@ from tensorwaves.data.transform import SympyDataTransformer
 from tensorwaves.estimator import (
     ChiSquared,
     UnbinnedNLL,
+    _chunk_hessian,
     create_cached_function,
     gradient_creator,
 )
@@ -256,6 +257,35 @@ def describe_ChiSquared():
             hessian_chunk_size=chunk_size,
         )
         np.testing.assert_allclose(estimator.hessian(parameters), expected)
+
+    @pytest.mark.parametrize(
+        ("device", "expected_chunk_sizes"), [("cpu", [1]), ("gpu", [])]
+    )
+    def it_chunks_the_hessian_by_default_on_cpu_only(
+        device: str, expected_chunk_sizes: list[int], monkeypatch: pytest.MonkeyPatch
+    ):
+        chunk_sizes = []
+
+        def chunk_hessian(objective: Callable, chunk_size: int) -> Callable:
+            chunk_sizes.append(chunk_size)
+            return _chunk_hessian(objective, chunk_size)
+
+        monkeypatch.setattr("jax.default_backend", lambda: device)
+        monkeypatch.setattr("tensorwaves.estimator._chunk_hessian", chunk_hessian)
+        x, a, b = sp.symbols("x a b")
+        function = create_parametrized_function(
+            expression=a * b * x,
+            parameters={a: 1.0, b: 1.0},
+            backend="jax",
+        )
+        estimator = ChiSquared(
+            function,
+            domain={"x": np.ones(1)},
+            observed_values=np.zeros(1),
+        )
+        hessian = estimator.hessian({"a": 2.0, "b": 3.0})
+        np.testing.assert_allclose(hessian, [[18, 24], [24, 8]])
+        assert chunk_sizes == expected_chunk_sizes
 
     def it_rejects_a_chunk_size_below_one():
         x, a = sp.symbols("x a")
