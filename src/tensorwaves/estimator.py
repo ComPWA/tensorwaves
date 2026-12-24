@@ -178,7 +178,8 @@ def gradient_creator(
     """Create a function that computes the gradient with respect to the parameters.
 
     The ``function`` has to return a single real number. Any other output raises a
-    `TypeError` when the gradient is computed.
+    `TypeError` when the gradient is computed. Use :func:`jacobian_creator` for
+    functions that return an array.
 
     If no ``backend`` is given, it is the backend that the ``function`` exposes through
     a ``backend`` attribute, or NumPy if there is none.
