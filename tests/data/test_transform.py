@@ -60,7 +60,9 @@ def describe_IdentityTransformer():
 
 
 def describe_SympyDataTransformer():
-    @pytest.mark.parametrize("backend", ["jax", "numba", "numpy", "tensorflow"])
+    @pytest.mark.parametrize(
+        "backend", ["jax", "numba", "numpy", "tensorflow", "torch"]
+    )
     def it_converts_polar_to_cartesian_coordinates(backend):
         r, phi, x, y = sp.symbols("r phi x y")
         expressions = {
@@ -77,7 +79,9 @@ def describe_SympyDataTransformer():
         assert pytest.approx(output["x"]) == [1, sqrt(2) / 2, 0, -1]
         assert pytest.approx(output["y"]) == [0, sqrt(2) / 2, 1, 0]
 
-    @pytest.mark.parametrize("backend", ["jax", "numba", "numpy", "tensorflow"])
+    @pytest.mark.parametrize(
+        "backend", ["jax", "numba", "numpy", "tensorflow", "torch"]
+    )
     def it_names_matrix_symbols_by_their_element(backend):
         M = sp.MatrixSymbol("M", 2, 2)  # ruff:ignore[non-lowercase-variable-in-function]
         trace = sp.Symbol("trace")

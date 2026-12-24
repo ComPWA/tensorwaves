@@ -19,15 +19,17 @@ def configure(
     *,
     jax_precision: Precision | None = None,
     tensorflow_precision: Precision | None = None,
+    torch_precision: Precision | None = None,
 ) -> None:
     """Set the precision used by computational backends.
 
     Call this function before creating backend arrays or TensorWaves functions. By
-    default, TensorWaves uses 64-bit precision for JAX and TensorFlow. TensorWaves
-    respects ``JAX_ENABLE_X64`` if ``jax_precision`` is not specified.
+    default, TensorWaves uses 64-bit precision for JAX, TensorFlow, and PyTorch.
+    TensorWaves respects ``JAX_ENABLE_X64`` if ``jax_precision`` is not specified.
     """
     _validate_precision("jax_precision", jax_precision)
     _validate_precision("tensorflow_precision", tensorflow_precision)
+    _validate_precision("torch_precision", torch_precision)
     if jax_precision is not None:
         _jax_config.precision = jax_precision
         _configure_imported_module("jax", _set_jax_precision, jax_precision)
@@ -36,6 +38,9 @@ def configure(
         _configure_imported_module(
             "tensorflow", _set_tensorflow_precision, tensorflow_precision
         )
+    if torch_precision is not None:
+        _torch_config.precision = torch_precision
+        _configure_imported_module("torch", _set_torch_precision, torch_precision)
 
 
 def _validate_precision(name: str, precision: object) -> None:
@@ -44,7 +49,7 @@ def _validate_precision(name: str, precision: object) -> None:
         raise ValueError(msg)
 
 
-def initialize(backend: Literal["jax", "tensorflow"]) -> None:
+def initialize(backend: Literal["jax", "tensorflow", "torch"]) -> None:
     """Import a backend and apply the precision that TensorWaves uses for it.
 
     TensorWaves does this automatically when it first creates a function or estimator
@@ -68,8 +73,13 @@ def initialize(backend: Literal["jax", "tensorflow"]) -> None:
             _initialize_tensorflow()
         except ImportError:
             raise_missing_module_error("tensorflow", extras_require="tf")
+    elif backend == "torch":
+        try:
+            _initialize_torch()
+        except ImportError:
+            raise_missing_module_error("torch", extras_require="torch")
     else:
-        msg = f"backend must be 'jax' or 'tensorflow', not {backend!r}"
+        msg = f"backend must be 'jax', 'tensorflow', or 'torch', not {backend!r}"
         raise ValueError(msg)
 
 
@@ -155,6 +165,19 @@ def _tensorflow_precision() -> Precision:
     return _tensorflow_config.precision or "float64"
 
 
+def _initialize_torch() -> ModuleType:
+    torch = import_module("torch")
+
+    if not _torch_config.initialized:
+        _set_torch_precision(torch, _torch_config.precision or "float64")
+        _torch_config.initialized = True
+    return torch
+
+
+def _set_torch_precision(torch: ModuleType, precision: Precision) -> None:
+    torch.set_default_dtype(getattr(torch, precision))
+
+
 @dataclass
 class _JaxConfig:
     precision: Precision | None = None
@@ -167,5 +190,12 @@ class _TensorFlowConfig:
     initialized: bool = False
 
 
+@dataclass
+class _TorchConfig:
+    precision: Precision | None = None
+    initialized: bool = False
+
+
 _jax_config = _JaxConfig()
 _tensorflow_config = _TensorFlowConfig()
+_torch_config = _TorchConfig()

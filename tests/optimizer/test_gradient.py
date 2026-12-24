@@ -149,7 +149,7 @@ def describe_gradient_creator():
             ),
         ],
     )
-    @pytest.mark.parametrize("backend", ["jax", "tensorflow"])
+    @pytest.mark.parametrize("backend", ["jax", "tensorflow", "torch"])
     def it_reproduces_the_analytic_gradient(
         backend: EstimatorBackend,
         function: ComplexFunction | Function1D | Function2D,
@@ -172,7 +172,7 @@ def describe_gradient_creator():
         with pytest.raises(NotImplementedError, match="back-end numpy"):
             gradient(parameters)
 
-    @pytest.mark.parametrize("backend", ["jax", "tensorflow"])
+    @pytest.mark.parametrize("backend", ["jax", "tensorflow", "torch"])
     @pytest.mark.parametrize(
         ("expression", "message"),
         [
@@ -195,7 +195,7 @@ def describe_gradient_creator():
         with pytest.raises(TypeError, match=message):
             gradient({"a": 1.0})
 
-    @pytest.mark.parametrize("backend", ["jax", "tensorflow"])
+    @pytest.mark.parametrize("backend", ["jax", "tensorflow", "torch"])
     def it_rejects_symbolic_parameter_names(backend: EstimatorBackend):
         gradient = gradient_creator(Function1D(a=3, b=-2, c=-7), backend=backend)
         with pytest.raises(TypeError, match=r"got x \(Symbol\)"):
@@ -203,7 +203,7 @@ def describe_gradient_creator():
 
 
 def describe_jacobian_creator():
-    @pytest.mark.parametrize("backend", ["jax", "tensorflow"])
+    @pytest.mark.parametrize("backend", ["jax", "tensorflow", "torch"])
     @pytest.mark.parametrize("use_cse", [False, True])
     def it_reproduces_numerical_derivatives(backend: EstimatorBackend, use_cse: bool):
         a, x, y, z = sp.symbols("a x y z")
@@ -235,25 +235,25 @@ def describe_jacobian_creator():
             atol=1e-8,
         )
 
-    @pytest.mark.parametrize("backend", ["jax", "tensorflow"])
+    @pytest.mark.parametrize("backend", ["jax", "tensorflow", "torch"])
     def it_agrees_with_the_gradient_for_a_single_number(backend: EstimatorBackend):
         function = ComplexFunction(a=2, b=3)
         parameters: dict[str, ParameterValue] = {"z": 0.5 - 2j, "x": 1.5}
         jacobian = jacobian_creator(function, backend=backend)
         assert jacobian(parameters) == function.true_gradient(parameters)
 
-    @pytest.mark.parametrize("backend", ["jax", "tensorflow"])
+    @pytest.mark.parametrize("backend", ["jax", "tensorflow", "torch"])
     def it_returns_zeros_for_unused_parameters(backend: EstimatorBackend):
         jacobian = jacobian_creator(lambda p: 2 * p["a"], backend=backend)
         assert jacobian({"a": 1.0, "b": 3.0, "z": 1j}) == {"a": 2, "b": 0, "z": 0}
 
-    @pytest.mark.parametrize("backend", ["jax", "tensorflow"])
+    @pytest.mark.parametrize("backend", ["jax", "tensorflow", "torch"])
     def it_requires_real_values(backend: EstimatorBackend):
         jacobian = jacobian_creator(lambda p: p["z"] ** 2, backend=backend)
         with pytest.raises(TypeError, match="returns real numbers"):
             jacobian({"z": 1 + 2j})
 
-    @pytest.mark.parametrize("backend", ["jax", "tensorflow"])
+    @pytest.mark.parametrize("backend", ["jax", "tensorflow", "torch"])
     def it_rejects_invalid_parameters(backend: EstimatorBackend):
         jacobian = jacobian_creator(lambda p: 2 * p["a"], backend=backend)
         with pytest.raises(TypeError, match=r"got a \(Symbol\)"):
@@ -303,7 +303,7 @@ def describe_optimize_with_analytic_gradient():
             {"a": 3.0, "b": 0.5}, abs=1e-2
         )
 
-    @pytest.mark.parametrize("backend", ["jax", "tensorflow"])
+    @pytest.mark.parametrize("backend", ["jax", "tensorflow", "torch"])
     @pytest.mark.parametrize("optimizer_type", [Minuit2, ScipyMinimizer])
     def it_optimizes_complex_parameters(
         backend: EstimatorBackend,
