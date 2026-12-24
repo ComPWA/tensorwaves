@@ -220,7 +220,7 @@ def describe_optimize_with_analytic_gradient():
         initial_parameters = {"b": 1.0, "a": 1.0}  # not in alphabetical order
         gradients: list[np.ndarray] = []
         optimizer = Minuit2(
-            use_analytic_gradient=True,
+            derivatives="gradient",
             minuit_modifier=lambda minuit: gradients.append(
                 minuit.grad(np.array(minuit.values))
             ),
@@ -231,7 +231,7 @@ def describe_optimize_with_analytic_gradient():
         np.testing.assert_allclose(gradients, [[expected["b"], expected["a"]]])
 
     def it_converges_with_scipy_if_parameters_are_not_sorted(estimator: ChiSquared):
-        optimizer = ScipyMinimizer(use_analytic_gradient=True)
+        optimizer = ScipyMinimizer(derivatives="gradient")
         fit_result = optimizer.optimize(estimator, {"b": 1.0, "a": 1.0})
         assert fit_result.minimum_valid
         assert fit_result.parameter_values == pytest.approx(
@@ -251,7 +251,7 @@ def describe_optimize_with_analytic_gradient():
         domain = {"x": np.linspace(-1, 1, num=50)}
         observed_values = np.abs((2 + 0.5j) * domain["x"] + 1) ** 2 + 0.3
         estimator = ChiSquared(function, domain, observed_values, backend=backend)
-        optimizer = optimizer_type(use_analytic_gradient=True)
+        optimizer = optimizer_type(derivatives="gradient")
         fit_result = optimizer.optimize(estimator, {"z": 1 + 1j, "a": 0.0})
         assert fit_result.minimum_valid
         assert fit_result.parameter_values["z"] == pytest.approx(2 + 0.5j, abs=1e-2)
