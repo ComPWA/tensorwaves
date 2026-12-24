@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 import sympy as sp
 
-from tensorwaves.estimator import ChiSquared, gradient_creator
+from tensorwaves.estimator import ChiSquared, gradient_creator, jacobian_creator
 from tensorwaves.function.sympy import create_parametrized_function
 from tensorwaves.optimizer.minuit import Minuit2
 from tensorwaves.optimizer.scipy import ScipyMinimizer
@@ -177,6 +177,71 @@ def describe_gradient_creator():
         gradient = gradient_creator(Function1D(a=3, b=-2, c=-7), backend=backend)
         with pytest.raises(TypeError, match=r"got x \(Symbol\)"):
             gradient({sp.Symbol("x"): 0.5})  # ty:ignore[invalid-argument-type]
+
+
+def describe_jacobian_creator():
+    @pytest.mark.parametrize("backend", ["jax", "tensorflow"])
+    @pytest.mark.parametrize("use_cse", [False, True])
+    def it_reproduces_numerical_derivatives(backend: EstimatorBackend, use_cse: bool):
+        a, x, y, z = sp.symbols("a x y z")
+        amplitude = z * sp.exp(-a * x) + sp.sqrt(y - 2) / (x - a + sp.I)
+        function = create_parametrized_function(
+            sp.Abs(amplitude) ** 2,
+            parameters={a: 0.7, z: 0.4 - 1.3j},
+            backend=backend,
+            use_cse=use_cse,
+        )
+        data = {"x": np.linspace(0, 2, num=6), "y": np.linspace(1, 4, num=6)}
+        jacobian = jacobian_creator(lambda p: function(data, p), backend=backend)
+        parameters = function.parameters
+        result = jacobian(parameters)
+
+        def differentiate(name: str, step: complex) -> np.ndarray:
+            upper = function(data, {name: parameters[name] + step})
+            lower = function(data, {name: parameters[name] - step})
+            return (np.asarray(upper) - np.asarray(lower)) / (2 * abs(step))
+
+        assert set(result) == {"a", "z"}
+        np.testing.assert_allclose(
+            result["a"], differentiate("a", 1e-5), rtol=1e-6, atol=1e-8
+        )
+        np.testing.assert_allclose(
+            result["z"],
+            differentiate("z", 1e-5) + 1j * differentiate("z", 1e-5j),
+            rtol=1e-6,
+            atol=1e-8,
+        )
+
+    @pytest.mark.parametrize("backend", ["jax", "tensorflow"])
+    def it_agrees_with_the_gradient_for_a_single_number(backend: EstimatorBackend):
+        function = ComplexFunction(a=2, b=3)
+        parameters: dict[str, ParameterValue] = {"z": 0.5 - 2j, "x": 1.5}
+        jacobian = jacobian_creator(function, backend=backend)
+        assert jacobian(parameters) == function.true_gradient(parameters)
+
+    @pytest.mark.parametrize("backend", ["jax", "tensorflow"])
+    def it_returns_zeros_for_unused_parameters(backend: EstimatorBackend):
+        jacobian = jacobian_creator(lambda p: 2 * p["a"], backend=backend)
+        assert jacobian({"a": 1.0, "b": 3.0, "z": 1j}) == {"a": 2, "b": 0, "z": 0}
+
+    @pytest.mark.parametrize("backend", ["jax", "tensorflow"])
+    def it_requires_real_values(backend: EstimatorBackend):
+        jacobian = jacobian_creator(lambda p: p["z"] ** 2, backend=backend)
+        with pytest.raises(TypeError, match="returns real numbers"):
+            jacobian({"z": 1 + 2j})
+
+    @pytest.mark.parametrize("backend", ["jax", "tensorflow"])
+    def it_rejects_invalid_parameters(backend: EstimatorBackend):
+        jacobian = jacobian_creator(lambda p: 2 * p["a"], backend=backend)
+        with pytest.raises(TypeError, match=r"got a \(Symbol\)"):
+            jacobian({sp.Symbol("a"): 1.0})  # ty:ignore[invalid-argument-type]
+        with pytest.raises(ValueError, match="scalar parameter values"):
+            jacobian({"a": np.array([1.0, 2.0])})  # ty:ignore[invalid-argument-type]
+
+    def it_infers_the_backend_from_the_function():
+        jacobian = jacobian_creator(Function1D(a=3, b=-2, c=-7))
+        with pytest.raises(NotImplementedError, match="back-end numpy"):
+            jacobian({"x": 0.5})
 
 
 def describe_optimize_with_analytic_gradient():

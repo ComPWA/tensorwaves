@@ -239,6 +239,151 @@ def _differentiate_tensorflow(function: Callable[..., Any]) -> Callable[..., Any
     return gradient
 
 
+def jacobian_creator(
+    function: Callable[[Mapping[str, ParameterValue]], ParameterType],
+    backend: EstimatorBackend | None = None,
+) -> Callable[[Mapping[str, ParameterValue]], dict[str, Array]]:
+    """Create a function that computes derivatives of an array of real numbers.
+
+    In contrast to :func:`gradient_creator`, the ``function`` can return an array, such
+    as the intensity for each point in a `.DataSample`. The result contains one array of
+    that shape for each parameter. For a complex parameter, its real and imaginary part
+    are the derivatives with respect to the real and imaginary part of the parameter.
+
+    >>> import numpy as np
+    >>> data = {"x": np.array([1.0, 2.0, 3.0])}
+    >>> jacobian = jacobian_creator(
+    ...     lambda parameters: parameters["a"] ** 2 * data["x"], backend="jax"
+    ... )
+    >>> jacobian({"a": 0.5})["a"].tolist()
+    [1.0, 2.0, 3.0]
+
+    The derivatives are computed with forward-mode differentiation, which is efficient
+    if there are more array elements than parameters. The computation is JIT-compiled in
+    the first call, so the ``function`` should not depend on variables that change
+    between calls.
+
+    See :func:`gradient_creator` for how the ``backend`` is determined.
+    """
+    backend = _determine_backend(function, backend)
+    if backend == "jax":
+        differentiate = _jit_compile(_create_jax_jacobian(function), backend)
+    elif backend == "tensorflow":
+        differentiate = _jit_compile(_create_tensorflow_jacobian(function), backend)
+    else:
+
+        def raise_jacobian_not_implemented(
+            parameters: Mapping[str, ParameterValue],
+        ) -> dict[str, Array]:
+            msg = f"Jacobian not implemented for back-end {backend}."
+            raise NotImplementedError(msg)
+
+        return raise_jacobian_not_implemented
+
+    def jacobian(parameters: Mapping[str, ParameterValue]) -> dict[str, Array]:
+        _validate_scalar_parameters(parameters)
+        coerced_parameters = _coerce_parameter_types(parameters)
+        if backend == "tensorflow":
+            (tensors,) = _convert_to_tensors([coerced_parameters])
+            return _to_numpy(differentiate(tensors))
+        return differentiate(coerced_parameters)
+
+    return jacobian
+
+
+def _create_jax_jacobian(function: Callable[..., Any], /) -> Callable[..., Any]:
+    initialize("jax")
+    import jax  # ruff:ignore[import-outside-top-level]
+    import jax.numpy as jnp  # ruff:ignore[import-outside-top-level]
+
+    def jacobian(parameters: Mapping[str, Any]) -> dict[str, Any]:
+        parameters = {name: jnp.asarray(value) for name, value in parameters.items()}
+        directions = _create_directions(parameters, jnp.iscomplexobj)
+        tangents = {
+            name: jnp.array(
+                [step if name == other else 0 for other, step in directions],
+                dtype=value.dtype,
+            )
+            for name, value in parameters.items()
+        }
+
+        def differentiate(tangent: Mapping[str, Any]) -> Any:
+            value, derivative = jax.jvp(function, (parameters,), (tangent,))
+            _require_real_values(is_complex=jnp.iscomplexobj(value))
+            return derivative
+
+        derivatives = jax.vmap(differentiate)(tangents)  # cspell:ignore vmap
+        return _merge_directions(directions, derivatives)
+
+    return jacobian
+
+
+def _create_tensorflow_jacobian(function: Callable[..., Any], /) -> Callable[..., Any]:
+    initialize("tensorflow")
+    import tensorflow as tf  # ruff:ignore[import-outside-top-level]
+
+    def differentiate(parameters: dict[str, Any], name: str, step: complex) -> Any:
+        parameter = parameters[name]
+        tangent = tf.constant(step, dtype=parameter.dtype)  # ty:ignore[invalid-argument-type]
+        # cspell:ignore autodiff
+        with tf.autodiff.ForwardAccumulator(parameter, tangent) as accumulator:
+            value = tf.convert_to_tensor(function(parameters))
+        _require_real_values(is_complex=value.dtype.is_complex)
+        return accumulator.jvp(
+            value, unconnected_gradients=tf.UnconnectedGradients.ZERO
+        )
+
+    def jacobian(parameters: Mapping[str, Any]) -> dict[str, Any]:
+        parameters = dict(parameters)
+        directions = _create_directions(parameters, lambda v: v.dtype.is_complex)
+        with _ignore_cast_warnings():
+            derivatives = [differentiate(parameters, *d) for d in directions]
+        return _merge_directions(directions, derivatives, to_complex=tf.complex)
+
+    return jacobian
+
+
+def _create_directions(
+    parameters: Mapping[str, Any], is_complex: Callable[[Any], bool]
+) -> list[tuple[str, complex]]:
+    """List the steps in parameter space along which to compute derivatives.
+
+    >>> _create_directions({"a": 1.0, "z": 1j}, lambda v: isinstance(v, complex))
+    [('a', 1), ('z', 1), ('z', 1j)]
+    """
+    return [
+        (name, step)
+        for name, value in parameters.items()
+        for step in ([1, 1j] if is_complex(value) else [1])
+    ]
+
+
+def _merge_directions(
+    directions: Iterable[tuple[str, complex]],
+    derivatives: Iterable[Any],
+    to_complex: Callable[[Any, Any], Any] = lambda real, imag: real + 1j * imag,
+) -> dict[str, Any]:
+    """Combine the derivatives to the real and imaginary part of each parameter.
+
+    >>> directions = [("a", 1), ("z", 1), ("z", 1j)]
+    >>> _merge_directions(directions, [3.0, 4.0, 5.0])
+    {'a': 3.0, 'z': (4+5j)}
+    """
+    jacobian: dict[str, Any] = {}
+    for (name, _), derivative in zip(directions, derivatives, strict=True):
+        if name in jacobian:
+            jacobian[name] = to_complex(jacobian[name], derivative)
+        else:
+            jacobian[name] = derivative
+    return jacobian
+
+
+def _require_real_values(*, is_complex: bool) -> None:
+    if is_complex:
+        msg = "Jacobian requires a function that returns real numbers, but got complex"
+        raise TypeError(msg)
+
+
 @contextmanager
 def _ignore_cast_warnings() -> Generator[None]:
     """Hide warnings about discarded imaginary parts.
@@ -258,8 +403,8 @@ def _ignore_cast_warnings() -> Generator[None]:
         logger.removeFilter(is_relevant)
 
 
-def _to_numpy(gradient: Mapping[str, Any], /) -> dict[str, ParameterValue]:
-    return {name: value.numpy() for name, value in gradient.items()}
+def _to_numpy(derivatives: Mapping[str, Any], /) -> dict[str, Any]:
+    return {name: value.numpy() for name, value in derivatives.items()}
 
 
 def _jit_compile(function: Callable, backend: EstimatorBackend) -> Callable:
