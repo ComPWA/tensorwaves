@@ -1,9 +1,14 @@
+# cspell:ignore BFGS krylov nhev
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import numpy as np
 import pytest
+import sympy as sp
 
+from tensorwaves.estimator import ChiSquared
+from tensorwaves.function.sympy import create_parametrized_function
 from tensorwaves.optimizer.scipy import ScipyMinimizer
 
 from . import (
@@ -49,11 +54,43 @@ def describe_ScipyMinimizer():
         else:
             assert fit_result.minimum_valid is False
 
-    @pytest.mark.parametrize("derivatives", ["hessian", True])
-    def it_rejects_unsupported_derivatives(derivatives):
+    @pytest.mark.parametrize("derivatives", ["g2", True])
+    def it_rejects_unknown_derivatives(derivatives):
         with pytest.raises(ValueError, match="derivatives must be"):
             ScipyMinimizer(derivatives=derivatives)
 
     def it_does_not_pass_the_old_gradient_argument_to_scipy():
         with pytest.raises(TypeError, match="derivatives='gradient'"):
             ScipyMinimizer(use_analytic_gradient=True)  # ty:ignore[invalid-argument-type]
+
+    @pytest.mark.parametrize(
+        "method",
+        [
+            "Newton-CG",
+            "dogleg",
+            "trust-constr",
+            "trust-exact",
+            "trust-krylov",
+            "trust-ncg",
+        ],
+    )
+    def it_uses_the_hessian(method: str):
+        x, z, a = sp.symbols("x z a")
+        function = create_parametrized_function(
+            expression=sp.Abs(z * x + 1) ** 2 + a,
+            parameters={z: 1 + 1j, a: 0.0},
+            backend="jax",
+        )
+        domain = {"x": np.linspace(-1, 1, num=50)}
+        observed_values = np.abs((2 + 0.5j) * domain["x"] + 1) ** 2 + 0.3
+        estimator = ChiSquared(function, domain, observed_values)
+        optimizer = ScipyMinimizer(method, derivatives="hessian")
+        result = optimizer.optimize(estimator, {"z": 2.2 + 0.8j, "a": 0.2})
+        assert result.specifics is not None
+        assert result.specifics.nhev > 0
+        assert result.parameter_values["z"] == pytest.approx(2 + 0.5j, abs=0.01)
+        assert result.parameter_values["a"] == pytest.approx(0.3, abs=0.01)
+
+    def it_rejects_a_hessian_for_methods_that_ignore_it():
+        with pytest.raises(ValueError, match="BFGS does not use a Hessian"):
+            ScipyMinimizer(derivatives="hessian")
