@@ -7,7 +7,7 @@ import logging
 import math
 import time
 import warnings
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import iminuit
 import numpy as np
@@ -35,10 +35,10 @@ class Minuit2(Optimizer):
 
     :param callback: Optionally insert behavior through :mod:`.callbacks` into the
         :meth:`optimize` method.
-    :param use_analytic_gradient: Use the :meth:`.Estimator.gradient` when calling
-        :meth:`optimize`.
-    :param use_analytic_hessian: Use the :meth:`.Estimator.hessian` when calling
-        :meth:`optimize`. Also enables the analytic gradient. See
+    :param derivatives: Derivatives of the estimator to use in :meth:`optimize`. By
+        default, Minuit2 estimates them numerically from estimator values. Use
+        ``"gradient"`` for :meth:`.Estimator.gradient`, or ``"hessian"`` for both
+        :meth:`.Estimator.gradient` and :meth:`.Estimator.hessian`. See
         :ref:`usage/basics:Analytic derivatives` for an example.
     :param minuit_modifier: Modify the internal `iminuit.Minuit` optimizer that is
         constructed during the :meth:`optimize` call. See :ref:`usage/basics:Minuit2`
@@ -49,15 +49,19 @@ class Minuit2(Optimizer):
     def __init__(
         self,
         callback: Callback | None = None,
-        use_analytic_gradient: bool = False,
+        derivatives: Literal["numerical", "gradient", "hessian"] = "numerical",
         minuit_modifier: Callable[[iminuit.Minuit], None] | None = None,
         migrad_args: dict[str, Any] | None = None,
-        *,
-        use_analytic_hessian: bool = False,
     ) -> None:
+        if derivatives not in {"numerical", "gradient", "hessian"}:
+            msg = (
+                "derivatives must be 'numerical', 'gradient', or 'hessian', got"
+                f" {derivatives!r}"
+            )
+            raise ValueError(msg)
         self.__callback = callback
-        self.__use_gradient = use_analytic_gradient or use_analytic_hessian
-        self.__use_hessian = use_analytic_hessian
+        self.__use_gradient = derivatives != "numerical"
+        self.__use_hessian = derivatives == "hessian"
         if minuit_modifier is not None and not callable(minuit_modifier):
             msg = (
                 "minuit_modifier has to be a callable that takes a"

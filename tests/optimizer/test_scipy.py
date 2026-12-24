@@ -48,3 +48,12 @@ def describe_ScipyMinimizer():
                 assert value == pytest.approx(par_values[par_name], rel=1e-2, abs=1e-8)
         else:
             assert fit_result.minimum_valid is False
+
+    @pytest.mark.parametrize("derivatives", ["hessian", True])
+    def it_rejects_unsupported_derivatives(derivatives):
+        with pytest.raises(ValueError, match="derivatives must be"):
+            ScipyMinimizer(derivatives=derivatives)
+
+    def it_does_not_pass_the_old_gradient_argument_to_scipy():
+        with pytest.raises(TypeError, match="derivatives='gradient'"):
+            ScipyMinimizer(use_analytic_gradient=True)  # ty:ignore[invalid-argument-type]
