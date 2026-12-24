@@ -25,6 +25,7 @@ from tensorwaves.function._backend import (
     find_function,
     get_jit_compile_decorator,
 )
+from tensorwaves.function._parameters import validate_parameter_names
 from tensorwaves.function.sympy import create_parametrized_function, prepare_caching
 from tensorwaves.interface import (
     Array,
@@ -129,6 +130,7 @@ def _coerce_parameter_types(
 
     An `int` value would otherwise trigger a re-trace once it becomes a `float`.
     """
+    validate_parameter_names(parameters)
     return {name: _coerce_parameter_value(value) for name, value in parameters.items()}
 
 
@@ -188,6 +190,7 @@ def gradient_creator(
         def conjugated_gradient(
             parameters: Mapping[str, ParameterValue],
         ) -> dict[str, ParameterValue]:
+            validate_parameter_names(parameters)
             return _conjugate_complex_gradient(gradient(parameters))
 
         return conjugated_gradient
