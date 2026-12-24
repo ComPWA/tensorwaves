@@ -452,10 +452,10 @@ def _create_hessian(
             }
             return objective(parameters, default_parameters, *data_args)
 
-        if chunk_size is None:
-            # cspell:ignore argnums
-            return jax.jit(jax.hessian(real_objective), static_argnums=1)
-        return jax.jit(_chunk_hessian(real_objective, chunk_size), static_argnums=1)
+        # cspell:ignore argnums
+        return jax.jit(
+            _differentiate_twice(real_objective, chunk_size), static_argnums=1
+        )
 
     compiled_hessian = _get_or_compile(
         function,
@@ -483,6 +483,24 @@ def _create_hessian(
         )
 
     return hessian
+
+
+def _differentiate_twice(
+    objective: Callable[..., float], chunk_size: int | None
+) -> Callable:
+    """Create a Hessian with a default chunk size that suits the device.
+
+    On a CPU, one column at a time is faster than all columns at once for all but small
+    data samples, and needs much less memory. On a GPU, all columns at once are usually
+    as fast or faster.
+    """
+    import jax  # ruff:ignore[import-outside-top-level]
+
+    if chunk_size is None and jax.default_backend() == "cpu":
+        chunk_size = 1
+    if chunk_size is None:
+        return jax.hessian(objective)
+    return _chunk_hessian(objective, chunk_size)
 
 
 def _chunk_hessian(objective: Callable[..., float], chunk_size: int) -> Callable:
@@ -609,9 +627,11 @@ class ChiSquared(Estimator):
         :math:`\sum_{i=1}^n`. By default, this is the backend of the ``function``, if it
         has a ``backend`` attribute, or NumPy otherwise.
     :param hessian_chunk_size: Number of columns of the :meth:`hessian` to compute at a
-        time. By default, all columns are computed at once, which is fastest, but takes
-        an amount of memory that grows with the number of parameters. A small chunk size
-        limits the memory to a few times that of the :meth:`gradient`.
+        time. By default, this is one column on a CPU, which is fastest for all but
+        small data samples and limits the memory to a few times that of the
+        :meth:`gradient`. On other devices, such as a GPU, all columns are computed at
+        once by default, which takes an amount of memory that grows with the number of
+        parameters. Set a small chunk size if that does not fit.
 
     See :mod:`tensorwaves.estimator` for how each backend handles data and derivatives.
 
@@ -718,9 +738,11 @@ class UnbinnedNLL(Estimator):
         be computed. By default, this is the backend of the ``function``, if it has a
         ``backend`` attribute, or NumPy otherwise.
     :param hessian_chunk_size: Number of columns of the :meth:`hessian` to compute at a
-        time. By default, all columns are computed at once, which is fastest, but takes
-        an amount of memory that grows with the number of parameters. A small chunk size
-        limits the memory to a few times that of the :meth:`gradient`.
+        time. By default, this is one column on a CPU, which is fastest for all but
+        small data samples and limits the memory to a few times that of the
+        :meth:`gradient`. On other devices, such as a GPU, all columns are computed at
+        once by default, which takes an amount of memory that grows with the number of
+        parameters. Set a small chunk size if that does not fit.
 
     See :mod:`tensorwaves.estimator` for how each backend handles data and derivatives.
 
