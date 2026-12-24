@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pytest
@@ -75,6 +75,25 @@ def describe_IntensityDistributionGenerator():
         assert len(x_data[x_data < 0]) == 0
         assert len(x_data[x_data >= 0]) == size
         assert pytest.approx(len(x_data[x_data >= 0.5]) / size, abs=0.01) == 0.5
+
+    @pytest.mark.parametrize("device", ["cpu", "cuda"])
+    def it_accepts_functions_that_return_torch_tensors(device: str):
+        import torch
+
+        if device == "cuda" and not torch.cuda.is_available():
+            pytest.skip("Requires a GPU")
+
+        class LinearDistribution(Function[DataSample, Any]):
+            def __call__(self, data: DataSample) -> Any:
+                x = torch.asarray(data["x"], device=device)
+                return x.requires_grad_() * 2
+
+        generator = IntensityDistributionGenerator(
+            NumpyDomainGenerator({"x": (0.0, 1.0)}), LinearDistribution()
+        )
+        data = generator.generate(10_000, NumpyUniformRNG(seed=0))
+        assert isinstance(data["x"], np.ndarray)
+        assert pytest.approx(data["x"].mean(), abs=0.01) == 2 / 3
 
     @pytest.mark.tensorflow
     def it_reproduces_the_phase_space_for_a_flat_intensity():

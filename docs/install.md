@@ -106,6 +106,16 @@ The first initialization, whether explicit or automatic, overrides a precision s
 
 Computations are fastest on a [GPU](https://en.wikipedia.org/wiki/Graphics_processing_unit). To get JAX and TensorFlow to work with your graphics card, you need to install at least [CUDA Toolkit **11.2**](https://developer.nvidia.com/cuda-downloads) and [cuDNN **8.1**](https://developer.nvidia.com/cudnn).
 
+PyTorch wheels for Linux already contain the CUDA libraries, so they only require an NVIDIA driver. Unlike JAX and TensorFlow, PyTorch does not use the GPU by default. Select it before creating estimators with:
+
+```python
+import torch
+
+torch.set_default_device("cuda")
+```
+
+This applies to the whole Python process. Functions with `backend="torch"` then return tensors on the GPU, which have to be moved to the CPU with [`Tensor.cpu()`](https://docs.pytorch.org/docs/stable/generated/torch.Tensor.cpu.html) before they can be used with NumPy or Matplotlib.
+
 Below is an installation guide for installing TF and JAX with GPU support. These instructions may become outdated, so refer to [this TF page](https://www.tensorflow.org/install/gpu) and [these JAX instructions](https://docs.jax.dev/en/latest/installation.html#supported-platforms) if you run into trouble.
 
 1. Download and install CUDA Toolkit **11.x** by following [these platform-dependent instructions](https://developer.nvidia.com/cuda-downloads). There may be dependency conflicts with existing NVIDIA packages. In that case, have a look [here](https://forums.developer.nvidia.com/t/cuda-install-unmet-dependencies-cuda-depends-cuda-10-0-10-0-130-but-it-is-not-going-to-be-installed/66488/6?u=user85126).

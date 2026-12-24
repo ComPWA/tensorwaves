@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 import numpy as np
 from tqdm.auto import tqdm
@@ -122,7 +123,7 @@ class IntensityDistributionGenerator(DataGenerator):
             self.__domain_generator, self.__bunch_size, rng
         )
         transformed_domain = self.__domain_transformer(domain)
-        computed_intensities = np.asarray(self.__function(transformed_domain))
+        computed_intensities = _to_numpy(self.__function(transformed_domain))
         max_intensity = float(np.max(computed_intensities))
         random_intensities = rng(size=self.__bunch_size, max_value=max_intensity)
         weights = domain.get("weights", 1)
@@ -131,6 +132,13 @@ class IntensityDistributionGenerator(DataGenerator):
             selector=weights * computed_intensities > random_intensities,
         )
         return hit_and_miss_sample, max_intensity
+
+
+def _to_numpy(array: Any) -> np.ndarray:
+    """Convert to NumPy, also if a PyTorch tensor is on a GPU or requires a gradient."""
+    if hasattr(array, "detach"):
+        array = array.detach().cpu()
+    return np.asarray(array)
 
 
 def _generate_without_progress_bar(
