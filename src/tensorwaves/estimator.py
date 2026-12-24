@@ -177,6 +177,9 @@ def gradient_creator(
 ) -> Callable[[Mapping[str, ParameterValue]], dict[str, ParameterValue]]:
     """Create a function that computes the gradient with respect to the parameters.
 
+    The ``function`` has to return a single real number. Any other output raises a
+    `TypeError` when the gradient is computed.
+
     If no ``backend`` is given, it is the backend that the ``function`` exposes through
     a ``backend`` attribute, or NumPy if there is none.
     """
@@ -196,7 +199,7 @@ def gradient_creator(
         return conjugated_gradient
 
     if backend == "tensorflow":
-        gradient = _differentiate_tensorflow(function)
+        gradient = _differentiate_tensorflow(_require_real_scalar(function))
 
         def tensorflow_gradient(
             parameters: Mapping[str, ParameterValue],
@@ -213,6 +216,27 @@ def gradient_creator(
         raise NotImplementedError(msg)
 
     return raise_gradient_not_implemented
+
+
+def _require_real_scalar(function: Callable[..., Any], /) -> Callable[..., Any]:
+    """Raise an error if a TensorFlow function does not return a single real number.
+
+    `tf.GradientTape` does not check this. It would silently sum the derivatives of all
+    outputs and ignore their imaginary parts.
+    """
+    import tensorflow as tf  # ruff:ignore[import-outside-top-level]
+
+    def checked_function(*args: Any) -> Any:
+        value = tf.convert_to_tensor(function(*args))
+        if value.shape.rank != 0 or value.dtype.is_complex:
+            msg = (
+                "Gradient requires a function that returns a single real number, but"
+                f" got shape {tuple(value.shape)} and data type {value.dtype.name}"
+            )
+            raise TypeError(msg)
+        return value
+
+    return checked_function
 
 
 def _differentiate_tensorflow(function: Callable[..., Any]) -> Callable[..., Any]:
