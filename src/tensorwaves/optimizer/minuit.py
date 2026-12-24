@@ -35,12 +35,11 @@ class Minuit2(Optimizer):
 
     :param callback: Optionally insert behavior through :mod:`.callbacks` into the
         :meth:`optimize` method.
-    :param use_analytic_gradient: Use the :meth:`.Estimator.gradient` when calling
-        :meth:`optimize`.
-    :param second_derivative: Supply the full Hessian ("hessian") or only its diagonal
-        ("g2") from :meth:`.Estimator.hessian` when calling :meth:`optimize`. Also
-        enables the analytic gradient. See :ref:`usage/basics:Analytic derivatives` for
-        an example.
+    :param derivatives: Derivatives of the estimator to use in :meth:`optimize`. By
+        default, Minuit2 estimates them numerically from estimator values. Use
+        ``"gradient"`` for :meth:`.Estimator.gradient`, or ``"hessian"`` for both
+        :meth:`.Estimator.gradient` and :meth:`.Estimator.hessian`. See
+        :ref:`usage/basics:Analytic derivatives` for an example.
     :param minuit_modifier: Modify the internal `iminuit.Minuit` optimizer that is
         constructed during the :meth:`optimize` call. See :ref:`usage/basics:Minuit2`
         for an example.
@@ -50,18 +49,19 @@ class Minuit2(Optimizer):
     def __init__(
         self,
         callback: Callback | None = None,
-        use_analytic_gradient: bool = False,
+        derivatives: Literal["numerical", "gradient", "hessian"] = "numerical",
         minuit_modifier: Callable[[iminuit.Minuit], None] | None = None,
         migrad_args: dict[str, Any] | None = None,
-        *,
-        second_derivative: Literal["g2", "hessian"] | None = None,
     ) -> None:
-        if second_derivative not in {None, "g2", "hessian"}:
-            msg = "second_derivative must be 'g2', 'hessian' or None"
+        if derivatives not in {"numerical", "gradient", "hessian"}:
+            msg = (
+                "derivatives must be 'numerical', 'gradient', or 'hessian', got"
+                f" {derivatives!r}"
+            )
             raise ValueError(msg)
-        self.__second_derivative = second_derivative
         self.__callback = callback
-        self.__use_gradient = use_analytic_gradient or second_derivative is not None
+        self.__use_gradient = derivatives != "numerical"
+        self.__use_hessian = derivatives == "hessian"
         if minuit_modifier is not None and not callable(minuit_modifier):
             msg = (
                 "minuit_modifier has to be a callable that takes a"
@@ -123,6 +123,11 @@ class Minuit2(Optimizer):
             grad = estimator.gradient(parameters)
             return parameter_handler.flatten_gradient(grad)
 
+        second_derivatives = (
+            _create_second_derivatives(estimator, initial_parameters)
+            if self.__use_hessian
+            else {}
+        )
         with warnings.catch_warnings():
             warnings.filterwarnings("ignore", message="hessian overrides g2")
             minuit = iminuit.Minuit(
@@ -130,9 +135,7 @@ class Minuit2(Optimizer):
                 tuple(flattened_parameters.values()),
                 grad=wrapped_gradient if self.__use_gradient else None,  # ty:ignore[invalid-argument-type]
                 name=tuple(flattened_parameters),
-                **_create_second_derivatives(
-                    estimator, initial_parameters, mode=self.__second_derivative
-                ),
+                **second_derivatives,
             )
         minuit.errors = tuple(
             0.1 * abs(x) if abs(x) else 0.1 for x in flattened_parameters.values()
@@ -181,9 +184,7 @@ class Minuit2(Optimizer):
 
 
 def _create_second_derivatives(
-    estimator: Estimator,
-    initial_parameters: Mapping[str, ParameterValue],
-    mode: Literal["g2", "hessian"] | None,
+    estimator: Estimator, initial_parameters: Mapping[str, ParameterValue]
 ) -> dict[str, Any]:
     """Create the second-derivative arguments for `iminuit.Minuit`.
 
@@ -192,8 +193,6 @@ def _create_second_derivatives(
     diagonal element at the starting point. This makes iminuit warn that the diagonal
     has no effect.
     """
-    if mode is None:
-        return {}
     parameter_handler = ParameterFlattener(initial_parameters)
     names = tuple(parameter_handler.flatten(initial_parameters))
 
@@ -201,10 +200,7 @@ def _create_second_derivatives(
         parameters = parameter_handler.unflatten(dict(zip(names, pars, strict=True)))
         return estimator.hessian({**initial_parameters, **parameters})
 
-    second_derivatives: dict[str, Any] = {"g2": lambda pars: np.diagonal(hessian(pars))}
-    if mode == "hessian":
-        second_derivatives["hessian"] = hessian
-    return second_derivatives
+    return {"g2": lambda pars: np.diagonal(hessian(pars)), "hessian": hessian}
 
 
 def _is_valid(minuit: iminuit.Minuit) -> bool:
