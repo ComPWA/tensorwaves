@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from tensorwaves.function._backend import raise_missing_module_error
 from tensorwaves.interface import Estimator, FitResult, Optimizer, ParameterValue
@@ -24,6 +24,14 @@ class ScipyMinimizer(Optimizer):
 
     Implements the `~.interface.Optimizer` interface.
 
+    :param method: Name of the method of :func:`scipy.optimize.minimize`.
+    :param callback: Optionally insert behavior through :mod:`.callbacks` into the
+        :meth:`optimize` method.
+    :param derivatives: Derivatives of the estimator to use in :meth:`optimize`. By
+        default, SciPy estimates them numerically from estimator values if the
+        ``method`` needs them. Use ``"gradient"`` for :meth:`.Estimator.gradient`.
+    :param scipy_options: Options of the ``method``.
+
     .. seealso::
 
         :ref:`usage/basics:Scipy`
@@ -33,11 +41,20 @@ class ScipyMinimizer(Optimizer):
         self,
         method: str = "BFGS",
         callback: Callback | None = None,
-        use_analytic_gradient: bool = False,
+        derivatives: Literal["numerical", "gradient"] = "numerical",
         **scipy_options: dict[Any, Any],
     ) -> None:
+        if "use_analytic_gradient" in scipy_options:
+            msg = (
+                "use_analytic_gradient has been replaced by derivatives. Use"
+                " derivatives='gradient' instead of use_analytic_gradient=True"
+            )
+            raise TypeError(msg)
+        if derivatives not in {"numerical", "gradient"}:
+            msg = f"derivatives must be 'numerical' or 'gradient', got {derivatives!r}"
+            raise ValueError(msg)
         self.__callback = callback
-        self.__use_gradient = use_analytic_gradient
+        self.__use_gradient = derivatives == "gradient"
         self.__method = method
         self.__minimize_options = scipy_options
 
