@@ -159,7 +159,7 @@ class _TensorFlowFunction:
             return result
 
 
-def _convert_to_tensors(args: Iterable[Any]) -> list[Any]:
+def _convert_to_tensors(args: Iterable[T]) -> list[T]:
     """Convert arguments to tensors without promoting single-precision arrays.
 
     Arguments can also be mappings, such as a `.DataSample`.
