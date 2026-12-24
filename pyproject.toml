@@ -679,6 +679,7 @@ include = [
     "docs/usage.ipynb",
     "docs/usage/basics.ipynb",
     "docs/usage/binned-fit.ipynb",
+    "docs/usage/error-propagation.ipynb",
 ]
 
 [tool.ty.overrides.rules]
