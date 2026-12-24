@@ -172,6 +172,12 @@ def describe_gradient_creator():
         with pytest.raises(NotImplementedError, match="back-end numpy"):
             gradient(parameters)
 
+    @pytest.mark.parametrize("backend", ["jax", "tensorflow"])
+    def it_rejects_symbolic_parameter_names(backend: EstimatorBackend):
+        gradient = gradient_creator(Function1D(a=3, b=-2, c=-7), backend=backend)
+        with pytest.raises(TypeError, match=r"got x \(Symbol\)"):
+            gradient({sp.Symbol("x"): 0.5})  # ty:ignore[invalid-argument-type]
+
 
 def describe_optimize_with_analytic_gradient():
     @pytest.fixture

@@ -1,6 +1,13 @@
+import numpy as np
 import pytest
+import sympy as sp
 
+from tensorwaves.estimator import ChiSquared
+from tensorwaves.function.sympy import create_parametrized_function
+from tensorwaves.interface import Optimizer
+from tensorwaves.optimizer.minuit import Minuit2
 from tensorwaves.optimizer.parameter import ParameterFlattener
+from tensorwaves.optimizer.scipy import ScipyMinimizer
 
 
 def describe_ParameterFlattener():
@@ -49,3 +56,12 @@ def describe_ParameterFlattener():
             parameter_flattener.unflatten(flattened_parameters)
             == expected_unflattened_parameters
         )
+
+
+@pytest.mark.parametrize("optimizer", [Minuit2(), ScipyMinimizer()])
+def test_optimizers_reject_symbolic_parameter_names(optimizer: Optimizer):
+    a, x = sp.symbols("a x")
+    function = create_parametrized_function(a * x, {a: 1.0}, backend="numpy")
+    estimator = ChiSquared(function, {"x": np.ones(3)}, np.zeros(3))
+    with pytest.raises(TypeError, match=r"got a \(Symbol\)"):
+        optimizer.optimize(estimator, {a: 1.0})
