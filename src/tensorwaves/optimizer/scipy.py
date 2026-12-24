@@ -1,4 +1,4 @@
-# cspell:ignore BFGS disp nfev
+# cspell:ignore BFGS disp krylov nfev
 """Adapter to the `scipy.optimize` package."""
 
 from __future__ import annotations
@@ -7,8 +7,16 @@ import logging
 import time
 from typing import TYPE_CHECKING, Any, Literal
 
+import numpy as np
+
 from tensorwaves.function._backend import raise_missing_module_error
-from tensorwaves.interface import Estimator, FitResult, Optimizer, ParameterValue
+from tensorwaves.interface import (
+    Estimator,
+    FitResult,
+    FloatArray,
+    Optimizer,
+    ParameterValue,
+)
 from tensorwaves.optimizer.parameter import ParameterFlattener
 
 from .callbacks import Callback, _create_log
@@ -17,6 +25,15 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
 _LOGGER = logging.getLogger(__name__)
+_HESSIAN_METHODS = frozenset({
+    "dogleg",
+    "newton-cg",
+    "trust-constr",
+    "trust-exact",
+    "trust-krylov",
+    "trust-ncg",
+})
+"""Lower-case names of the methods of `scipy.optimize.minimize` that use a Hessian."""
 
 
 class ScipyMinimizer(Optimizer):
@@ -29,7 +46,12 @@ class ScipyMinimizer(Optimizer):
         :meth:`optimize` method.
     :param derivatives: Derivatives of the estimator to use in :meth:`optimize`. By
         default, SciPy estimates them numerically from estimator values if the
-        ``method`` needs them. Use ``"gradient"`` for :meth:`.Estimator.gradient`.
+        ``method`` needs them. Use ``"gradient"`` for :meth:`.Estimator.gradient`, or
+        ``"hessian"`` for both :meth:`.Estimator.gradient` and
+        :meth:`.Estimator.hessian`. Only the methods ``"Newton-CG"``, ``"dogleg"``,
+        ``"trust-constr"``, ``"trust-exact"``, ``"trust-krylov"``, and ``"trust-ncg"``
+        use a Hessian. Of these, ``"dogleg"`` stops with an invalid result if the
+        Hessian is not positive definite.
     :param scipy_options: Options of the ``method``.
 
     .. seealso::
@@ -41,7 +63,7 @@ class ScipyMinimizer(Optimizer):
         self,
         method: str = "BFGS",
         callback: Callback | None = None,
-        derivatives: Literal["numerical", "gradient"] = "numerical",
+        derivatives: Literal["numerical", "gradient", "hessian"] = "numerical",
         **scipy_options: dict[Any, Any],
     ) -> None:
         if "use_analytic_gradient" in scipy_options:
@@ -50,11 +72,21 @@ class ScipyMinimizer(Optimizer):
                 " derivatives='gradient' instead of use_analytic_gradient=True"
             )
             raise TypeError(msg)
-        if derivatives not in {"numerical", "gradient"}:
-            msg = f"derivatives must be 'numerical' or 'gradient', got {derivatives!r}"
+        if derivatives not in {"numerical", "gradient", "hessian"}:
+            msg = (
+                "derivatives must be 'numerical', 'gradient', or 'hessian', got"
+                f" {derivatives!r}"
+            )
+            raise ValueError(msg)
+        if derivatives == "hessian" and method.lower() not in _HESSIAN_METHODS:
+            msg = (
+                f"Method {method} does not use a Hessian. Methods that do are"
+                f" {', '.join(sorted(_HESSIAN_METHODS))}"
+            )
             raise ValueError(msg)
         self.__callback = callback
-        self.__use_gradient = derivatives == "gradient"
+        self.__use_gradient = derivatives != "numerical"
+        self.__use_hessian = derivatives == "hessian"
         self.__method = method
         self.__minimize_options = scipy_options
 
@@ -123,7 +155,13 @@ class ScipyMinimizer(Optimizer):
             grad = estimator.gradient(parameters)
             return parameter_handler.flatten_gradient(grad)
 
-        def wrapped_callback(pars: Iterable[float]) -> None:
+        def wrapped_hessian(pars: list) -> FloatArray:
+            update_parameters(pars)
+            parameters = parameter_handler.unflatten(flattened_parameters)
+            hessian = estimator.hessian({**initial_parameters, **parameters})
+            return np.asarray(hessian)
+
+        def wrapped_callback(pars: Iterable[float], _state: Any = None) -> None:
             nonlocal iterations
             iterations += 1
             if self.__callback is not None:
@@ -144,6 +182,7 @@ class ScipyMinimizer(Optimizer):
             list(flattened_parameters.values()),
             method=self.__method,
             jac=wrapped_gradient if self.__use_gradient else None,
+            hess=wrapped_hessian if self.__use_hessian else None,
             options=self.__minimize_options,
             callback=wrapped_callback,
         )
