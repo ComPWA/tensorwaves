@@ -10,7 +10,8 @@ functions are the same or derived from each other through
 
 On a CPU, the JAX backend computes the gradient over a large data sample in chunks of
 events. The function therefore has to compute the value for each event independently of
-the other events.
+the other events. If it does not, set the ``gradient_chunk_size`` of the estimator to at
+least the size of the largest data sample.
 """
 
 from __future__ import annotations
@@ -56,7 +57,7 @@ passes any other backend name on to :func:`~sympy.utilities.lambdify.lambdify`.
 """
 
 _GRADIENT_CHUNK_SIZE = 25_000
-"""Maximum number of events over which a JAX gradient is computed at once on a CPU.
+"""Default for the ``gradient_chunk_size`` of an estimator with JAX on a CPU.
 
 Larger chunks are faster for small models and smaller chunks for models with many
 parameters. See `_chunk_backward_pass`.
@@ -523,8 +524,12 @@ def _create_gradient(
     create_core: Callable[[EstimatorBackend], Callable],
     function: ParametrizedFunction[DataSample, FloatArray],
     backend: EstimatorBackend,
+    chunk_size: int | None = None,
 ) -> Callable[..., dict[str, ParameterValue]]:
     """Create a JIT-compiled gradient of an estimator core, w.r.t. its parameters."""
+    if chunk_size is not None and chunk_size < 1:
+        msg = f"Gradient chunk size has to be at least 1, got {chunk_size}"
+        raise ValueError(msg)
     if backend not in {"jax", "tensorflow"}:
 
         def raise_gradient_not_implemented(
@@ -545,12 +550,16 @@ def _create_gradient(
         import jax  # ruff:ignore[import-outside-top-level]
 
         intensity = function
-        if jax.default_backend() == "cpu":
+        if chunk_size is not None:
+            intensity = _chunk_backward_pass(function, chunk_size)
+        elif jax.default_backend() == "cpu":
             intensity = _chunk_backward_pass(function, _GRADIENT_CHUNK_SIZE)
         return jax.jit(jax.grad(_create_objective(create_core, intensity, backend)))
 
     compiled_gradient = _get_or_compile(
-        function, key=(create_core, "gradient"), compile_function=compile_gradient
+        function,
+        key=(create_core, "gradient", chunk_size),
+        compile_function=compile_gradient,
     )
 
     def gradient(
@@ -884,6 +893,15 @@ class ChiSquared(Estimator):
     :param backend: Computational backend with which to compute the sum
         :math:`\sum_{i=1}^n`. By default, this is the backend of the ``function``, if it
         has a ``backend`` attribute, or NumPy otherwise.
+    :param gradient_chunk_size: Maximum number of events over which the JAX backend
+        computes the :meth:`gradient` at once. By default, this is 25 000 events on a
+        CPU, while other devices, such as a GPU, process all events at once. Smaller
+        chunks take less memory and can be faster for models with many parameters.
+        Chunks require that the ``function`` computes the value for each event
+        independently of the other events. If it does not, for instance because it
+        divides by the mean over the sample, set a chunk size that is at least the size
+        of the largest data sample. Otherwise, the gradient is wrong. Other backends
+        ignore this argument.
     :param hessian_chunk_size: Number of columns of the :meth:`hessian` to compute at a
         time. By default, this is one column on a CPU, which is fastest for all but
         small data samples and limits the memory to a few times that of the
@@ -906,6 +924,7 @@ class ChiSquared(Estimator):
         weights: Array | None = None,
         backend: EstimatorBackend | None = None,
         *,
+        gradient_chunk_size: int | None = None,
         hessian_chunk_size: int | None = None,
     ) -> None:
         backend = _determine_backend(function, backend)
@@ -922,7 +941,9 @@ class ChiSquared(Estimator):
         self.__weights = converted["weights"]
         self.__function = function
         self.__chi_squared = _create_chi_squared(backend)
-        self.__gradient = _create_gradient(_create_chi_squared_core, function, backend)
+        self.__gradient = _create_gradient(
+            _create_chi_squared_core, function, backend, chunk_size=gradient_chunk_size
+        )
         self.__hessian = _create_hessian(
             _create_chi_squared_core, function, backend, chunk_size=hessian_chunk_size
         )
@@ -995,6 +1016,15 @@ class UnbinnedNLL(Estimator):
     :param backend: The computational back-end with which the sums and averages should
         be computed. By default, this is the backend of the ``function``, if it has a
         ``backend`` attribute, or NumPy otherwise.
+    :param gradient_chunk_size: Maximum number of events over which the JAX backend
+        computes the :meth:`gradient` at once. By default, this is 25 000 events on a
+        CPU, while other devices, such as a GPU, process all events at once. Smaller
+        chunks take less memory and can be faster for models with many parameters.
+        Chunks require that the ``function`` computes the value for each event
+        independently of the other events. If it does not, for instance because it
+        divides by the mean over the sample, set a chunk size that is at least the size
+        of the largest data sample. Otherwise, the gradient is wrong. Other backends
+        ignore this argument.
     :param hessian_chunk_size: Number of columns of the :meth:`hessian` to compute at a
         time. By default, this is one column on a CPU, which is fastest for all but
         small data samples and limits the memory to a few times that of the
@@ -1047,6 +1077,7 @@ class UnbinnedNLL(Estimator):
         phsp_volume: float = 1.0,
         backend: EstimatorBackend | None = None,
         *,
+        gradient_chunk_size: int | None = None,
         hessian_chunk_size: int | None = None,
     ) -> None:
         backend = _determine_backend(function, backend)
@@ -1065,7 +1096,9 @@ class UnbinnedNLL(Estimator):
         self.__phsp_volume = phsp_volume
         self.__function = function
         self.__unbinned_nll = _create_unbinned_nll(backend)
-        self.__gradient = _create_gradient(_create_unbinned_nll_core, function, backend)
+        self.__gradient = _create_gradient(
+            _create_unbinned_nll_core, function, backend, chunk_size=gradient_chunk_size
+        )
         self.__hessian = _create_hessian(
             _create_unbinned_nll_core, function, backend, chunk_size=hessian_chunk_size
         )

@@ -840,9 +840,7 @@ def describe_UnbinnedNLL():
 
 def describe_chunked_gradient():
     @pytest.mark.parametrize("n_events", [5, 20, 21, 29, 30])
-    def it_agrees_with_the_gradient_over_all_events(
-        n_events: int, monkeypatch: pytest.MonkeyPatch
-    ):
+    def it_agrees_with_the_gradient_over_all_events(n_events: int):
         x, a, b, c, n = sp.symbols("x a b c n")
         expression = sp.Abs(a * x + b) ** 2 + c * x**n + 1
         defaults = {a: 1 + 2j, b: 0.5, c: 0.3, n: 2}
@@ -851,18 +849,21 @@ def describe_chunked_gradient():
         phsp = {"x": rng.uniform(size=33), "weights": rng.uniform(size=33)}
         parameters = {"a": 0.5 - 1j, "c": 0.7}
 
+        function = create_parametrized_function(expression, defaults, backend="jax")
+        weights = np.linspace(1, 2, num=n_events)
+
         def compute_gradients(chunk_size: int) -> list[dict[str, ParameterValue]]:
-            monkeypatch.setattr(
-                "tensorwaves.estimator._GRADIENT_CHUNK_SIZE", chunk_size
-            )
-            function = create_parametrized_function(expression, defaults, backend="jax")
-            weights = np.linspace(1, 2, num=n_events)
-            return [
-                UnbinnedNLL(function, data, phsp).gradient(parameters),
-                ChiSquared(function, data, np.ones(n_events), weights).gradient(
-                    parameters
+            estimators = [
+                UnbinnedNLL(function, data, phsp, gradient_chunk_size=chunk_size),
+                ChiSquared(
+                    function,
+                    data,
+                    np.ones(n_events),
+                    weights,
+                    gradient_chunk_size=chunk_size,
                 ),
             ]
+            return [estimator.gradient(parameters) for estimator in estimators]
 
         expected = compute_gradients(chunk_size=1_000)
         for gradient, expected_gradient in zip(
@@ -872,11 +873,25 @@ def describe_chunked_gradient():
             for name, value in gradient.items():
                 assert complex(value) == pytest.approx(complex(expected_gradient[name]))
 
+    @pytest.mark.parametrize(
+        ("device", "chunk_size", "expected_size"),
+        [
+            ("cpu", None, 9),
+            ("cpu", 5, 5),
+            ("cpu", 33, 33),
+            ("gpu", None, 33),
+            ("gpu", 5, 5),
+        ],
+    )
     def it_limits_the_number_of_events_in_the_backward_pass(
+        device: str,
+        chunk_size: int | None,
+        expected_size: int,
         monkeypatch: pytest.MonkeyPatch,
     ):
         import jax
 
+        monkeypatch.setattr("jax.default_backend", lambda: device)
         monkeypatch.setattr("tensorwaves.estimator._GRADIENT_CHUNK_SIZE", 10)
         differentiated_sizes = []
 
@@ -894,27 +909,54 @@ def describe_chunked_gradient():
         function = ParametrizedBackendFunction(
             multiply, argument_order=("a", "x"), parameters={"a": 2.0}, backend="jax"
         )
-        estimator = ChiSquared(function, {"x": np.ones(33)}, np.zeros(33))
+        estimator = ChiSquared(
+            function,
+            domain={"x": np.ones(33)},
+            observed_values=np.zeros(33),
+            gradient_chunk_size=chunk_size,
+        )
         assert estimator.gradient({"a": 2.0}) == pytest.approx({"a": 2 * 2 * 33})
-        assert set(differentiated_sizes) == {9}
+        assert set(differentiated_sizes) == {expected_size}
 
-    def it_supports_scalar_columns(monkeypatch: pytest.MonkeyPatch):
-        monkeypatch.setattr("tensorwaves.estimator._GRADIENT_CHUNK_SIZE", 10)
+    def it_supports_dependent_events_if_the_chunk_size_covers_the_sample():
+        import jax.numpy as jnp
+
+        function = ParametrizedBackendFunction(
+            lambda a, x: x**a / jnp.mean(x**a),
+            argument_order=("a", "x"),
+            parameters={"a": 2.0},
+            backend="jax",
+        )
+        x = np.linspace(1, 2, num=33)
+        estimator = ChiSquared(function, {"x": x}, np.zeros(33), gradient_chunk_size=33)
+        step = 1e-5
+        difference = estimator({"a": 2 + step}) - estimator({"a": 2 - step})
+        slope = float(difference) / (2 * step)
+        gradient = estimator.gradient({"a": 2.0})
+        assert gradient["a"] == pytest.approx(slope, rel=1e-6)
+
+    def it_rejects_a_chunk_size_below_one():
+        x, a = sp.symbols("x a")
+        function = create_parametrized_function(a * x, {a: 1.0}, backend="jax")
+        sample = {"x": np.ones(3)}
+        with pytest.raises(ValueError, match=r"Gradient chunk size .* at least 1"):
+            UnbinnedNLL(function, sample, sample, gradient_chunk_size=0)
+
+    def it_supports_scalar_columns():
         x, y, a = sp.symbols("x y a")
         function = create_parametrized_function(a * x * y, {a: 1.0}, backend="jax")
         domain = {"x": np.ones(33), "y": np.array(2.0)}
-        estimator = ChiSquared(function, domain, np.zeros(33))
+        estimator = ChiSquared(function, domain, np.zeros(33), gradient_chunk_size=10)
         assert estimator.gradient({"a": 1.0}) == pytest.approx({"a": 2 * 4 * 33})
 
-    def it_supports_functions_that_do_not_depend_on_the_data(
-        monkeypatch: pytest.MonkeyPatch,
-    ):
-        monkeypatch.setattr("tensorwaves.estimator._GRADIENT_CHUNK_SIZE", 10)
+    def it_supports_functions_that_do_not_depend_on_the_data():
         function = ParametrizedBackendFunction(
             lambda a, x: a,  # ruff:ignore[unused-lambda-parameter]
             argument_order=("a", "x"),
             parameters={"a": 2.0},
             backend="jax",
         )
-        estimator = ChiSquared(function, {"x": np.ones(33)}, np.zeros(33))
+        estimator = ChiSquared(
+            function, {"x": np.ones(33)}, np.zeros(33), gradient_chunk_size=10
+        )
         assert estimator.gradient({"a": 2.0}) == pytest.approx({"a": 2 * 2 * 33})
