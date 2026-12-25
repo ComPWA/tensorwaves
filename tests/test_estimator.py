@@ -101,7 +101,7 @@ def describe_ChiSquared():
     x_data = {"x": np.array([0, 1, 2])}
     y_data = np.array([0, 1, 2])
 
-    @pytest.mark.parametrize("backend", ["jax", "numpy", "tensorflow"])
+    @pytest.mark.parametrize("backend", ["jax", "numpy", "tensorflow", "torch"])
     def it_sums_the_squared_residuals(backend: EstimatorBackend, linear_function):
         estimator = ChiSquared(linear_function, x_data, y_data, backend=backend)
         assert estimator({}) == 0
@@ -111,7 +111,7 @@ def describe_ChiSquared():
             "estimator call is not pure"
         )
 
-    @pytest.mark.parametrize("backend", ["jax", "numpy", "tensorflow"])
+    @pytest.mark.parametrize("backend", ["jax", "numpy", "tensorflow", "torch"])
     def it_scales_the_residuals_with_the_weights(
         backend: EstimatorBackend, linear_function
     ):
@@ -207,12 +207,13 @@ def describe_ChiSquared():
             assert gradient == pytest.approx({"b": 6 * default_value + 10})
         assert trace_count == 1, "gradient was recompiled for a derived function"
 
-    def it_computes_the_hessian_in_parameter_order():
+    @pytest.mark.parametrize("backend", ["jax", "torch"])
+    def it_computes_the_hessian_in_parameter_order(backend: str):
         x, z, a = sp.symbols("x z a")
         function = create_parametrized_function(
             expression=sp.Abs(z) ** 2 * x + a * sp.re(z),
             parameters={z: 1j, a: 1.0},
-            backend="jax",
+            backend=backend,
         )
         estimator = ChiSquared(
             function,
@@ -236,12 +237,13 @@ def describe_ChiSquared():
         np.testing.assert_allclose(hessian, expected[np.ix_(order, order)])
 
     @pytest.mark.parametrize("chunk_size", [1, 2, 3, 5])
-    def it_computes_the_same_hessian_in_chunks(chunk_size):
+    @pytest.mark.parametrize("backend", ["jax", "torch"])
+    def it_computes_the_same_hessian_in_chunks(backend: str, chunk_size: int):
         x, z, a = sp.symbols("x z a")
         function = create_parametrized_function(
             expression=sp.Abs(z) ** 2 * x + a * sp.re(z),
             parameters={z: 1j, a: 1.0},
-            backend="jax",
+            backend=backend,
         )
         data = {"x": np.linspace(1, 2, num=4)}
         parameters = {"z": 0.5 - 2j, "a": 3.0}
@@ -341,6 +343,36 @@ def describe_ChiSquared():
                 hessian_chunk_size=0,
             )
 
+    def it_differentiates_functions_from_torch_compile():
+        x, a, b = sp.symbols("x a b")
+        expression = a**2 * sp.exp(-b * x) + a * x
+        eager, compiled = (
+            ChiSquared(
+                create_parametrized_function(
+                    expression, {a: 1.0, b: 1.0}, backend="torch", use_jit=use_jit
+                ),
+                domain={"x": np.linspace(1, 2, num=4)},
+                observed_values=np.zeros(4),
+            )
+            for use_jit in [False, True]
+        )
+        parameters = {"a": 3.0, "b": 0.5}
+        assert float(compiled(parameters)) == pytest.approx(float(eager(parameters)))
+        gradient = eager.gradient(parameters)
+        assert compiled.gradient(parameters) == pytest.approx(gradient)
+        np.testing.assert_allclose(
+            compiled.hessian(parameters), eager.hessian(parameters)
+        )
+
+    def it_is_not_affected_by_later_changes_to_the_data():
+        pytest.importorskip("torch")
+        x, a = sp.symbols("x a")
+        function = create_parametrized_function(a * x, {a: 1.0}, backend="torch")
+        domain = {"x": np.ones(3)}
+        estimator = ChiSquared(function, domain, np.zeros(3))
+        domain["x"][:] = 10
+        assert float(estimator({"a": 2.0})) == pytest.approx(12)
+
     def it_has_no_hessian_for_numpy():
         x, a = sp.symbols("x a")
         function = create_parametrized_function(
@@ -356,7 +388,7 @@ def describe_ChiSquared():
         with pytest.raises(NotImplementedError, match="back-end numpy"):
             estimator.hessian({"a": 1.0})
 
-    @pytest.mark.parametrize("backend", ["jax", "tensorflow"])
+    @pytest.mark.parametrize("backend", ["jax", "tensorflow", "torch"])
     def it_does_not_keep_the_function_alive(backend: str):
         x, a = sp.symbols("x a")
         function = create_parametrized_function(a * x, {a: 1.0}, backend=backend)
@@ -367,7 +399,7 @@ def describe_ChiSquared():
         gc.collect()
         assert reference() is None
 
-    @pytest.mark.parametrize("backend", ["jax", "tensorflow"])
+    @pytest.mark.parametrize("backend", ["jax", "tensorflow", "torch"])
     def it_rejects_unknown_parameters_in_the_gradient(backend: str):
         x, a = sp.symbols("x a")
         function = create_parametrized_function(a * x, {a: 1.0}, backend=backend)
@@ -375,7 +407,7 @@ def describe_ChiSquared():
         with pytest.raises(ValueError, match="do not exist in function arguments"):
             estimator.gradient({"c": 1.0})
 
-    @pytest.mark.parametrize("backend", ["jax", "numpy", "tensorflow"])
+    @pytest.mark.parametrize("backend", ["jax", "numpy", "tensorflow", "torch"])
     @pytest.mark.parametrize("method", ["__call__", "gradient", "hessian"])
     def it_rejects_symbolic_parameter_names(backend: str, method: str):
         x, a = sp.symbols("x a")
@@ -384,7 +416,7 @@ def describe_ChiSquared():
         with pytest.raises(TypeError, match=r"got a \(Symbol\)"):
             getattr(estimator, method)({a: 1.0})
 
-    @pytest.mark.parametrize("backend", ["jax", "numpy"])
+    @pytest.mark.parametrize("backend", ["jax", "numpy", "torch"])
     @pytest.mark.parametrize("to_complex", [complex, np.complex64, np.array])
     def it_preserves_complex_parameter_values(backend: str, to_complex: Callable):
         x, a = sp.symbols("x a")
@@ -394,7 +426,7 @@ def describe_ChiSquared():
         estimator = ChiSquared(function, {"x": np.ones(3)}, np.zeros(3))
         assert estimator({"a": to_complex(1 + 2j)}) == pytest.approx(3 * 5**2)
 
-    @pytest.mark.parametrize("backend", ["jax", "numpy", "tensorflow"])
+    @pytest.mark.parametrize("backend", ["jax", "numpy", "tensorflow", "torch"])
     def it_ignores_unused_data_columns(backend: str):
         x, a = sp.symbols("x a")
         function = create_parametrized_function(a * x, {a: 1.0}, backend=backend)
@@ -443,7 +475,7 @@ def describe_ChiSquared():
         gradient = estimator.gradient({"a": 1.0})
         assert gradient["a"] == pytest.approx(2 * (1.0 + 4.0))
 
-    @pytest.mark.parametrize("backend", ["jax", "numpy", "tensorflow"])
+    @pytest.mark.parametrize("backend", ["jax", "numpy", "tensorflow", "torch"])
     def it_infers_the_backend_from_the_function(backend: str):
         x_data = {"x": np.array([0.0, 1.0, 2.0])}
         y_data = np.array([0.0, 1.0, 2.0])
@@ -464,7 +496,9 @@ def describe_ChiSquared():
 
 
 def describe_create_cached_function():
-    @pytest.fixture(params=["jax", "numba", "numpy", "tensorflow"], scope="module")
+    @pytest.fixture(
+        params=["jax", "numba", "numpy", "tensorflow", "torch"], scope="module"
+    )
     def backend(request) -> str:
         return request.param
 
@@ -592,7 +626,7 @@ def describe_create_cached_function():
 
 
 def describe_UnbinnedNLL():
-    @pytest.mark.parametrize("backend", ["jax", "tensorflow"])
+    @pytest.mark.parametrize("backend", ["jax", "tensorflow", "torch"])
     def it_computes_the_weighted_likelihood_and_its_gradient(backend: str):
         x, a, b = sp.symbols("x a b")
         function = create_parametrized_function(
@@ -621,7 +655,7 @@ def describe_UnbinnedNLL():
             (expected_nll(1.0, 0.5 + step) - expected_nll(1.0, 0.5 - step)) / (2 * step)
         )
 
-    @pytest.mark.parametrize("backend", ["jax", "numpy", "tensorflow"])
+    @pytest.mark.parametrize("backend", ["jax", "numpy", "tensorflow", "torch"])
     def it_ignores_unused_data_columns(backend: str):
         x, a = sp.symbols("x a")
         function = create_parametrized_function(a * x, {a: 1.0}, backend=backend)
@@ -746,7 +780,9 @@ def describe_UnbinnedNLL():
             assert abs(par_values[par_name] - par_value) < 4.0 * par_error
             assert par_value == pytest.approx(par_values[par_name], rel=0.1)
 
-    @pytest.mark.parametrize("backend", ["jax", "numba", "numpy", "tensorflow"])
+    @pytest.mark.parametrize(
+        "backend", ["jax", "numba", "numpy", "tensorflow", "torch"]
+    )
     def it_broadcasts_array_valued_parameters(backend: str):
         x, mu, sigma = sp.symbols("x mu sigma")
         function = create_parametrized_function(
@@ -764,7 +800,9 @@ def describe_UnbinnedNLL():
         assert batched_output.shape == mu_values.shape
         np.testing.assert_allclose(batched_output, scalar_outputs, rtol=1e-8)
 
-    @pytest.mark.parametrize("backend", ["jax", "numba", "numpy", "tensorflow"])
+    @pytest.mark.parametrize(
+        "backend", ["jax", "numba", "numpy", "tensorflow", "torch"]
+    )
     def it_broadcasts_parameter_arrays_against_each_other(backend: str):
         x, mu, sigma = sp.symbols("x mu sigma")
         function = create_parametrized_function(
@@ -786,7 +824,9 @@ def describe_UnbinnedNLL():
         assert grid.shape == (3, 2)
         np.testing.assert_allclose(grid, expected, rtol=1e-8)
 
-    @pytest.mark.parametrize("backend", ["jax", "numba", "numpy", "tensorflow"])
+    @pytest.mark.parametrize(
+        "backend", ["jax", "numba", "numpy", "tensorflow", "torch"]
+    )
     def it_accepts_constant_columns_in_any_order(backend: str):
         """Cached sub-expressions that do not depend on the data are scalars."""
         a, x, y = sp.symbols("a x y")
@@ -798,12 +838,15 @@ def describe_UnbinnedNLL():
             assert float(estimator({"a": 1.0})) == pytest.approx(expected)
 
     @pytest.mark.parametrize("hessian_chunk_size", [None, 1])
-    def it_accepts_constant_columns_in_derivatives(hessian_chunk_size: int | None):
+    @pytest.mark.parametrize("backend", ["jax", "torch"])
+    def it_accepts_constant_columns_in_derivatives(
+        backend: str, hessian_chunk_size: int | None
+    ):
         a, b, x, y = sp.symbols("a b x y")
         function = create_parametrized_function(
             expression=a * x * y + b,
             parameters={a: 1.0, b: 0.5},
-            backend="jax",
+            backend=backend,
         )
         array, constant = np.array([0.5, 1.0, 2.0]), np.array(3.0)
         parameters = {"a": 1.5, "b": 0.7}
@@ -832,7 +875,9 @@ def describe_UnbinnedNLL():
         with pytest.raises(ValueError, match="all columns are scalars"):
             UnbinnedNLL(function, data, data)
 
-    @pytest.mark.parametrize("backend", ["jax", "numba", "numpy", "tensorflow"])
+    @pytest.mark.parametrize(
+        "backend", ["jax", "numba", "numpy", "tensorflow", "torch"]
+    )
     @pytest.mark.parametrize(
         "value", [2.0, np.array([1.0, 2.0])], ids=["scalar", "array"]
     )

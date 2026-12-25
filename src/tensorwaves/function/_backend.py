@@ -58,6 +58,11 @@ def get_backend_modules(backend: str | tuple | dict) -> str | tuple | dict:
             except ImportError:  # pragma: no cover
                 raise_missing_module_error("tensorflow", extras_require="tf")
             return tnp.__dict__, tf
+        if backend == "torch":
+            initialize("torch")
+            from tensorwaves.function._torch import get_numpy_namespace
+
+            return (get_numpy_namespace(),)
 
     return backend
 
@@ -65,6 +70,10 @@ def get_backend_modules(backend: str | tuple | dict) -> str | tuple | dict:
 def get_jit_compile_decorator(
     backend: str, use_jit: bool | None
 ) -> Callable[[Callable[P, T]], Callable[P, T]]:
+    if backend == "torch" and not use_jit:
+        from tensorwaves.function._torch import accept_arrays
+
+        return accept_arrays
     if use_jit is None:
         if backend.lower() == "tensorflow":
             return partial(_compile_tensorflow, allow_fallback=True)  # ty:ignore[invalid-argument-type]
@@ -95,6 +104,9 @@ def jit_compile(backend: str) -> Callable[[Callable[P, T]], Callable[P, T]]:
 
     if backend == "tensorflow":
         return _compile_tensorflow
+
+    if backend == "torch":
+        return _compile_torch
 
     msg = f"Backend {backend} does not yet support JIT compilation"
     warn(msg, category=UserWarning, stacklevel=3)
@@ -192,6 +204,20 @@ def _convert_to_tensors(args: Iterable[T]) -> list[T]:
         return asarray(value)
 
     return [convert(tensor) for tensor in tensors]
+
+
+def _compile_torch(function: Callable[P, T]) -> Callable[P, T]:
+    """Compile a function with :func:`torch.compile` once it is first called."""
+    initialize("torch")
+    from tensorwaves.function._torch import CompiledFunction
+
+    implementation = CompiledFunction(function)
+
+    @wraps(function)
+    def compiled_function(*args: P.args, **kwargs: P.kwargs) -> T:
+        return implementation(*args, **kwargs)
+
+    return compiled_function
 
 
 def _do_not_compile(function: Callable[P, T]) -> Callable[P, T]:

@@ -13,6 +13,7 @@ keywords = [
     "partial wave analysis",
     "particle physics",
     "physics",
+    "pytorch",
     "tensorflow",
 ]
 classifiers = [
@@ -65,6 +66,7 @@ tf = [
     "tensorflow>=2.12; python_version < '3.14'",
     "tensorflow>=2.22; python_version == '3.14'",
 ]
+torch = ["torch>=2.6"]
 
 [dependency-groups]
 dev = [
@@ -108,7 +110,7 @@ notebooks = [
     "pandas",
     "qrules>=0.10.12",  # qrules.io.asmermaid
     "rich[jupyter]",
-    "tensorwaves[jax,pwa,scipy,tf]",
+    "tensorwaves[jax,numba,pwa,scipy,tf,torch]",
 ]
 style = [
     { include-group = "notebooks" },
@@ -132,7 +134,7 @@ test-types = [
 types = [
     "numba",
     "sphinx-api-relink",
-    "tensorwaves[jax,pwa,scipy,tf]",
+    "tensorwaves[jax,pwa,scipy,tf,torch]",
     "types-PyYAML",
     "types-requests",
     "types-tensorflow",
@@ -314,7 +316,7 @@ pytest ${paths} \
     --durations=0 \
     -k benchmark
 """
-executor = { extra = ["jax", "numba", "pwa", "tf"], group = "test" }
+executor = { extra = ["jax", "numba", "pwa", "tf", "torch"], group = "test" }
 help = "Run benchmark tests and visualize performance"
 
 [[tool.poe.groups.test.tasks.benchmark.args]]
@@ -331,7 +333,7 @@ pytest \
     --cov-report=xml \
     ${paths}
 """
-executor = { extra = ["jax", "numba", "pwa", "tf"], group = "test" }
+executor = { extra = ["jax", "numba", "pwa", "tf", "torch"], group = "test" }
 help = "Compute how much of the source code is covered by tests"
 
 [[tool.poe.groups.test.tasks.cov.args]]
@@ -344,7 +346,7 @@ positional = true
 cmd = """
 pytest \
     -k 'benchmark or not benchmark' \
-    -k 'not (ampform or four_momenta or numba or tensorflow or tf)' \
+    -k 'not (ampform or four_momenta or numba or tensorflow or tf or torch)' \
     --benchmark-disable \
     ${paths}
 """
@@ -359,7 +361,7 @@ positional = true
 
 [tool.poe.groups.test.tasks.test]
 cmd = "pytest --benchmark-disable -m 'slow or not slow' ${paths}"
-executor = { extra = ["jax", "numba", "pwa", "tf"], group = "test" }
+executor = { extra = ["jax", "numba", "pwa", "tf", "torch"], group = "test" }
 help = "Run all unit tests"
 
 [[tool.poe.groups.test.tasks.test.args]]
@@ -614,6 +616,7 @@ extend-ignore-names = ["describe_*"]
 ]
 "setup.py" = ["undocumented-public-module"]
 "src/tensorwaves/function/_backend.py" = ["import-outside-top-level"]
+"src/tensorwaves/function/_torch.py" = ["import-outside-top-level"]
 "src/tensorwaves/function/sympy/__init__.py" = ["import-outside-top-level"]
 "tests/*" = [
     "ANN",
@@ -727,3 +730,12 @@ override-dependencies = [
     "h5py>=3.11,<3.15; python_version < '3.14'",
     "h5py~=3.15.1; python_version >= '3.14'",
 ]
+
+[[tool.uv.index]]
+explicit = true
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+
+[tool.uv.sources]
+# The default wheels for Linux require several GB of CUDA libraries.
+torch = { index = "pytorch-cpu", marker = "sys_platform != 'darwin'" }
