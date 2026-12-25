@@ -181,14 +181,14 @@ def describe_PhaseSpaceGenerator():
 
         def it_needs_fewer_bunches(monkeypatch: pytest.MonkeyPatch):
             n_calls = []
-            original_generate = WeightedPhaseSpaceGenerator.generate
+            original_generate = WeightedPhaseSpaceGenerator._generate_on_device
 
             def counted_generate(self, size, rng):
                 n_calls[-1] += 1
                 return original_generate(self, size, rng)
 
             monkeypatch.setattr(
-                WeightedPhaseSpaceGenerator, "generate", counted_generate
+                WeightedPhaseSpaceGenerator, "_generate_on_device", counted_generate
             )
             five_pions = dict.fromkeys(range(5), 0.1396)
             for adaptive_max_weight in [False, True]:

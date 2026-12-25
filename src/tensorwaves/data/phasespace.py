@@ -16,6 +16,8 @@ from ._data_sample import (
     get_number_of_events,
     merge_events,
     select_events,
+    select_to_numpy,
+    to_numpy,
 )
 from .rng import NumpyUniformRNG, TFUniformRealNumberGenerator, UniformRNG
 
@@ -93,15 +95,10 @@ class PhaseSpaceGenerator(DataGenerator):
         momentum_pool: DataSample = {}
         max_weight = 0.0
         while get_number_of_events(momentum_pool) < size:
-            phsp_momenta = self.__phsp_generator.generate(self.__bunch_size, rng)
-            weights = phsp_momenta.get("weights")
-            if weights is None:
-                msg = (
-                    "DataSample returned by"
-                    f" {type(self.__phsp_generator).__name__} doesn't contain"
-                    ' "weights"'
-                )
-                raise ValueError(msg)
+            phsp_momenta = self.__phsp_generator._generate_on_device(  # ruff:ignore[private-member-access]
+                self.__bunch_size, rng
+            )
+            weights = to_numpy(phsp_momenta["weights"])
             if self.__adaptive_max_weight:
                 bunch_max = float(np.max(weights))
                 if bunch_max > max_weight:
@@ -116,7 +113,9 @@ class PhaseSpaceGenerator(DataGenerator):
                 hit_and_miss_randoms = rng(self.__bunch_size, max_value=max_weight)
             else:
                 hit_and_miss_randoms = rng(self.__bunch_size)
-            bunch = select_events(phsp_momenta, selector=weights > hit_and_miss_randoms)
+            bunch = select_to_numpy(
+                phsp_momenta, mask=weights > to_numpy(hit_and_miss_randoms)
+            )
             momentum_pool = merge_events(momentum_pool, bunch)
             progress_bar.update(n=get_number_of_events(bunch))
         finalize_progress_bar(progress_bar)
@@ -164,6 +163,10 @@ class WeightedPhaseSpaceGenerator(DataGenerator):
             names=list(map(str, sorted_ids)),
         )
 
+    @property
+    def backend(self) -> Backend:
+        return self.__backend
+
     def generate(self, size: int, rng: RealNumberGenerator) -> DataSample:
         r"""Generate a `.DataSample` of phase space four-momenta with weights.
 
@@ -171,18 +174,22 @@ class WeightedPhaseSpaceGenerator(DataGenerator):
             A `tuple` of a `.DataSample` (**four-momenta**) with an event-wise sequence
             of weights. The four-momenta are arrays of shape :math:`n \times 4`.
         """
+        sample = self._generate_on_device(size, rng)
+        return {key: np.asarray(array) for key, array in sample.items()}
+
+    def _generate_on_device(self, size: int, rng: RealNumberGenerator) -> DataSample:
+        """Generate a sample as arrays of the backend, which can be on a GPU."""
         _activate_backend(self.__backend)
+        from phasespace.backend import array_api  # ruff:ignore[import-outside-top-level]
+
         weights, particles = self.__phsp_gen.generate(
             n_events=size, seed=_get_seed(rng, self.__backend)
         )
         phsp_momenta = {
-            f"p{label}": np.asarray(momenta)[:, [3, 0, 1, 2]]
+            f"p{label}": array_api.take(momenta, np.array([3, 0, 1, 2]), axis=1)
             for label, momenta in particles.items()
         }
-        return {
-            "weights": np.asarray(weights),
-            **phsp_momenta,
-        }
+        return {"weights": weights, **phsp_momenta}
 
 
 def _activate_backend(backend: Backend) -> None:
