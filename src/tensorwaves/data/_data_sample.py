@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import operator
+import sys
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -69,6 +70,34 @@ def _merge_events(
 
 def select_events(four_momenta: DataSample, selector: Any) -> DataSample:
     return {i: values[selector] for i, values in four_momenta.items()}
+
+
+def select_to_numpy(sample: DataSample, mask: np.ndarray) -> DataSample:
+    """Select events on the device of each array and convert only those to NumPy.
+
+    >>> select_to_numpy({"x": np.array([1.0, 2.0, 3.0])}, np.array([True, False, True]))
+    {'x': array([1., 3.])}
+    """
+    return {key: _select_to_numpy(array, mask) for key, array in sample.items()}
+
+
+def _select_to_numpy(array: Any, mask: np.ndarray) -> np.ndarray:
+    jax = sys.modules.get("jax")
+    if jax is None or not isinstance(array, jax.Array):
+        return to_numpy(array[mask])
+    # JAX compiles for each number of selected events, so round it up to a power of two
+    indices = np.nonzero(mask)[0]
+    n_selected = len(indices)
+    padded_size = min(1 << max(n_selected - 1, 0).bit_length(), len(mask))
+    padded_indices = np.pad(indices, (0, padded_size - n_selected))
+    return np.asarray(array[padded_indices])[:n_selected]
+
+
+def to_numpy(array: Any) -> np.ndarray:
+    """Convert to NumPy, also if a PyTorch tensor is on a GPU or requires a gradient."""
+    if hasattr(array, "detach"):
+        array = array.detach().cpu()
+    return np.asarray(array)
 
 
 def finalize_progress_bar(progress_bar: tqdm) -> None:

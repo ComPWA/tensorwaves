@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
 
 import numpy as np
 from tqdm.auto import tqdm
@@ -22,6 +21,8 @@ from ._data_sample import (
     get_number_of_events,
     merge_events,
     select_events,
+    select_to_numpy,
+    to_numpy,
 )
 from .phasespace import PhaseSpaceGenerator as PhaseSpaceGenerator
 from .phasespace import WeightedPhaseSpaceGenerator as WeightedPhaseSpaceGenerator
@@ -71,6 +72,11 @@ class IntensityDistributionGenerator(DataGenerator):
 
         bunch_size: Size of a bunch that is generated during a hit-and-miss
             iteration.
+
+    The generated sample consists of NumPy arrays. If a `.WeightedPhaseSpaceGenerator`
+    has the same backend as the ``domain_transformer``, or as the ``function`` if there
+    is no transformer, its four-momenta stay on the GPU and only the selected events are
+    converted to NumPy.
     """
 
     def __init__(
@@ -119,26 +125,40 @@ class IntensityDistributionGenerator(DataGenerator):
         return select_events(returned_data, selector=slice(None, size))
 
     def _generate_bunch(self, rng: RealNumberGenerator) -> tuple[DataSample, float]:
-        domain = _generate_without_progress_bar(
-            self.__domain_generator, self.__bunch_size, rng
-        )
+        domain = self.__generate_domain(rng)
         transformed_domain = self.__domain_transformer(domain)
-        computed_intensities = _to_numpy(self.__function(transformed_domain))
+        computed_intensities = to_numpy(self.__function(transformed_domain))
         max_intensity = float(np.max(computed_intensities))
-        random_intensities = rng(size=self.__bunch_size, max_value=max_intensity)
-        weights = domain.get("weights", 1)
-        hit_and_miss_sample = select_events(
-            domain,
-            selector=weights * computed_intensities > random_intensities,
+        random_intensities = to_numpy(
+            rng(size=self.__bunch_size, max_value=max_intensity)
+        )
+        weights = to_numpy(domain.get("weights", 1))
+        hit_and_miss_sample = select_to_numpy(
+            domain, mask=weights * computed_intensities > random_intensities
         )
         return hit_and_miss_sample, max_intensity
 
+    def __generate_domain(self, rng: RealNumberGenerator) -> DataSample:
+        """Keep the domain on a GPU if the next function uses the same backend."""
+        generator = self.__domain_generator
+        if (
+            isinstance(generator, WeightedPhaseSpaceGenerator)
+            and generator.backend == self.__get_input_backend()
+        ):
+            return generator._generate_on_device(self.__bunch_size, rng)  # ruff:ignore[private-member-access]
+        return _generate_without_progress_bar(generator, self.__bunch_size, rng)
 
-def _to_numpy(array: Any) -> np.ndarray:
-    """Convert to NumPy, also if a PyTorch tensor is on a GPU or requires a gradient."""
-    if hasattr(array, "detach"):
-        array = array.detach().cpu()
-    return np.asarray(array)
+    def __get_input_backend(self) -> str | None:
+        """Get the backend of the functions that take the domain as input."""
+        transformer = self.__domain_transformer
+        if isinstance(transformer, IdentityTransformer):
+            return getattr(self.__function, "backend", None)
+        if isinstance(transformer, SympyDataTransformer):
+            functions = transformer.functions.values()
+            backends = {getattr(function, "backend", None) for function in functions}
+            if len(backends) == 1:
+                return backends.pop()
+        return None
 
 
 def _generate_without_progress_bar(

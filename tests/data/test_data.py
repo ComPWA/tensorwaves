@@ -12,6 +12,7 @@ from tensorwaves.data import (
     NumpyUniformRNG,
     PhaseSpaceGenerator,
     TFUniformRealNumberGenerator,
+    WeightedPhaseSpaceGenerator,
     _generate_without_progress_bar,
     finalize_progress_bar,
 )
@@ -26,6 +27,8 @@ from tensorwaves.interface import (
 
 if TYPE_CHECKING:
     from _pytest.capture import CaptureFixture
+
+    from tensorwaves.data.phasespace import Backend
 
 
 class FlatDistribution(Function[DataSample, Array]):
@@ -94,6 +97,31 @@ def describe_IntensityDistributionGenerator():
         data = generator.generate(10_000, NumpyUniformRNG(seed=0))
         assert isinstance(data["x"], np.ndarray)
         assert pytest.approx(data["x"].mean(), abs=0.01) == 2 / 3
+
+    @pytest.mark.tensorflow
+    @pytest.mark.parametrize("function_backend", ["jax", "numpy", "tensorflow", None])
+    @pytest.mark.parametrize("phsp_backend", ["jax", "numpy", "tensorflow"])
+    def it_only_keeps_arrays_of_the_same_backend(
+        phsp_backend: Backend, function_backend: str | None
+    ):
+        received_types = set()
+
+        class EnergyDistribution(Function[DataSample, Array]):
+            backend = function_backend
+
+            def __call__(self, data: DataSample) -> Array:
+                received_types.update(map(type, data.values()))
+                return np.asarray(data["p0"])[:, 0]
+
+        phsp_generator = WeightedPhaseSpaceGenerator(
+            3.0, {0: 0.135, 1: 0.135, 2: 0.135}, backend=phsp_backend
+        )
+        generator = IntensityDistributionGenerator(phsp_generator, EnergyDistribution())
+        data = generator.generate(1_000, NumpyUniformRNG(seed=0))
+        assert {type(array) for array in data.values()} == {np.ndarray}
+        assert data["p0"].shape == (1_000, 4)
+        is_numpy = phsp_backend == "numpy" or phsp_backend != function_backend
+        assert (received_types == {np.ndarray}) is is_numpy
 
     @pytest.mark.tensorflow
     def it_reproduces_the_phase_space_for_a_flat_intensity():
