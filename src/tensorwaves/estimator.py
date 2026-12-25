@@ -655,8 +655,9 @@ def _separate_backward_pass(function: Callable[..., Array], /) -> Callable[..., 
     When XLA fuses the two passes of a large amplitude model, it recomputes intermediate
     results of the forward pass in many places of the backward pass. The barrier makes
     it compute them once, which is faster on a CPU. On a GPU, it is faster to recompute
-    them than to store them. The returned function supports reverse-mode differentiation
-    with respect to the parameters only.
+    them than to store them. The returned function can only be differentiated with
+    respect to the parameters, and the first derivative has to be taken in reverse mode.
+    That gradient can be differentiated in forward mode, for instance for a Hessian.
     """
     import jax  # ruff:ignore[import-outside-top-level]
 
@@ -704,7 +705,10 @@ def _create_hessian(
         initialize("jax")
         import jax  # ruff:ignore[import-outside-top-level]
 
-        objective = _create_objective(create_core, function, backend)
+        intensity = function
+        if jax.default_backend() == "cpu":
+            intensity = _separate_backward_pass(function)
+        objective = _create_objective(create_core, intensity, backend)
 
         def real_objective(
             coordinates: Array,
