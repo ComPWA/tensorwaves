@@ -694,8 +694,9 @@ def _separate_backward_pass(function: Callable[..., Array], /) -> Callable[..., 
     When XLA fuses the two passes of a large amplitude model, it recomputes intermediate
     results of the forward pass in many places of the backward pass. The barrier makes
     it compute them once, which is faster on a CPU. On a GPU, it is faster to recompute
-    them than to store them. The returned function supports reverse-mode differentiation
-    with respect to the parameters only.
+    them than to store them. The returned function can only be differentiated with
+    respect to the parameters, and the first derivative has to be taken in reverse mode.
+    That gradient can be differentiated in forward mode, for instance for a Hessian.
     """
     import jax  # ruff:ignore[import-outside-top-level]
 
@@ -740,18 +741,10 @@ def _create_hessian(
         return raise_hessian_not_implemented
 
     def compile_hessian() -> Callable:
-        objective = _create_objective(create_core, function, backend)
-        real_objective = _create_real_objective(objective)
         if backend == "torch":
-            return _torch.create_hessian(real_objective, chunk_size)
-
-        initialize("jax")
-        import jax  # ruff:ignore[import-outside-top-level]
-
-        # cspell:ignore argnums
-        return jax.jit(
-            _differentiate_twice(real_objective, chunk_size), static_argnums=1
-        )
+            objective = _create_objective(create_core, function, backend)
+            return _torch.create_hessian(_create_real_objective(objective), chunk_size)
+        return _compile_jax_hessian(create_core, function, chunk_size)
 
     compiled_hessian = _get_or_compile(
         function,
@@ -779,6 +772,22 @@ def _create_hessian(
         )
 
     return hessian
+
+
+def _compile_jax_hessian(
+    create_core: Callable[[EstimatorBackend], Callable],
+    function: Callable[..., Array],
+    chunk_size: int | None,
+) -> Callable:
+    initialize("jax")
+    import jax  # ruff:ignore[import-outside-top-level]
+
+    if jax.default_backend() == "cpu":
+        function = _separate_backward_pass(function)
+    objective = _create_objective(create_core, function, backend="jax")
+    real_objective = _create_real_objective(objective)
+    # cspell:ignore argnums
+    return jax.jit(_differentiate_twice(real_objective, chunk_size), static_argnums=1)
 
 
 def _create_real_objective(objective: Callable[..., float], /) -> Callable[..., float]:

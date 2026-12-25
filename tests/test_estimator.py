@@ -15,6 +15,7 @@ from tensorwaves.estimator import (
     ChiSquared,
     UnbinnedNLL,
     _chunk_hessian,
+    _separate_backward_pass,
     create_cached_function,
     gradient_creator,
 )
@@ -288,6 +289,44 @@ def describe_ChiSquared():
         hessian = estimator.hessian({"a": 2.0, "b": 3.0})
         np.testing.assert_allclose(hessian, [[18, 24], [24, 8]])
         assert chunk_sizes == expected_chunk_sizes
+
+    @pytest.mark.parametrize("chunk_size", [None, 1, 2])
+    @pytest.mark.parametrize(("device", "n_separated"), [("cpu", 1), ("gpu", 0)])
+    def it_separates_the_passes_of_the_hessian_on_cpu_only(
+        device: str,
+        n_separated: int,
+        chunk_size: int | None,
+        monkeypatch: pytest.MonkeyPatch,
+    ):
+        separated = []
+
+        def separate_backward_pass(function: Callable) -> Callable:
+            separated.append(function)
+            return _separate_backward_pass(function)
+
+        monkeypatch.setattr("jax.default_backend", lambda: device)
+        monkeypatch.setattr(
+            "tensorwaves.estimator._separate_backward_pass", separate_backward_pass
+        )
+        monkeypatch.setattr(
+            "tensorwaves.estimator._chunk_backward_pass",
+            lambda function, _: function,  # only used by the gradient
+        )
+        x, a, b, n = sp.symbols("x a b n")
+        function = create_parametrized_function(
+            expression=n * a * b * x,
+            parameters={a: 1.0, b: 1.0, n: 1},
+            backend="jax",
+        )
+        estimator = ChiSquared(
+            function,
+            domain={"x": np.ones(1)},
+            observed_values=np.zeros(1),
+            hessian_chunk_size=chunk_size,
+        )
+        hessian = estimator.hessian({"a": 2.0, "b": 3.0})
+        np.testing.assert_allclose(hessian, [[18, 24], [24, 8]])
+        assert len(separated) == n_separated
 
     def it_rejects_a_chunk_size_below_one():
         x, a = sp.symbols("x a")
