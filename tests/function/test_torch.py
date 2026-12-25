@@ -6,9 +6,14 @@ import numpy as np
 import pytest
 import sympy as sp
 
-from tensorwaves.estimator import jacobian_creator
+from tensorwaves.estimator import (
+    ChiSquared,
+    UnbinnedNLL,
+    gradient_creator,
+    jacobian_creator,
+)
 from tensorwaves.function._torch import CompiledFunction, array, asarray, create_hessian
-from tensorwaves.function.sympy import create_function
+from tensorwaves.function.sympy import create_function, create_parametrized_function
 
 torch = pytest.importorskip("torch")
 
@@ -72,6 +77,47 @@ def describe_jacobian_creator():
         )
         expected = values**2 * np.exp(0.5)
         np.testing.assert_allclose(jacobian({"y": 0.5})["y"], expected)
+
+
+def describe_inference_mode():
+    """PyTorch does not record operations for differentiation in this mode."""
+
+    @pytest.mark.parametrize("create_in_inference_mode", [False, True])
+    @pytest.mark.parametrize("estimator_type", ["ChiSquared", "UnbinnedNLL"])
+    def it_does_not_affect_estimator_derivatives(
+        estimator_type: str, create_in_inference_mode: bool
+    ):
+        function = create_parametrized_function(
+            sp.exp(-((x * y) ** 2)), {y: 1.0}, backend="torch"
+        )
+        data = {"x": np.array([0.1, 0.5, 0.8])}
+        parameters = {"y": 0.7}
+
+        def create_estimator() -> ChiSquared | UnbinnedNLL:
+            if estimator_type == "ChiSquared":
+                return ChiSquared(function, data, observed_values=np.ones(3))
+            return UnbinnedNLL(function, data, phsp={"x": np.ones(3)})
+
+        reference = create_estimator()
+        expected_gradient = reference.gradient(parameters)
+        assert expected_gradient["y"] != 0
+        with torch.inference_mode(create_in_inference_mode):
+            estimator = create_estimator()
+        with torch.inference_mode():
+            gradient = estimator.gradient(parameters)
+            hessian = estimator.hessian(parameters)
+        assert gradient == pytest.approx(expected_gradient)
+        np.testing.assert_allclose(hessian, reference.hessian(parameters))
+
+    def it_does_not_affect_derivatives_of_functions():
+        def function(parameters):
+            return parameters["y"] ** 2
+
+        with torch.inference_mode():
+            gradient = gradient_creator(function, backend="torch")({"y": 3.0})
+            jacobian = jacobian_creator(function, backend="torch")({"y": 3.0})
+        assert gradient == {"y": 6}
+        assert jacobian == {"y": 6}
 
 
 def describe_create_function():

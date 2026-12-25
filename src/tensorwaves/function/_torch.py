@@ -173,9 +173,11 @@ def array(value: Any) -> torch.Tensor:
     """
     import torch
 
-    if isinstance(value, (list, tuple)):
-        return torch.stack(torch.broadcast_tensors(*map(array, value)))
-    return asarray(value).clone()
+    # Tensors that are created in inference mode cannot be used in a gradient
+    with torch.inference_mode(mode=False):
+        if isinstance(value, (list, tuple)):
+            return torch.stack(torch.broadcast_tensors(*map(array, value)))
+        return asarray(value).clone()
 
 
 def differentiate(function: Callable[..., Any]) -> Callable[..., Any]:
@@ -186,6 +188,7 @@ def differentiate(function: Callable[..., Any]) -> Callable[..., Any]:
     """
     import torch
 
+    @torch.inference_mode(mode=False)
     def gradient(parameters: Mapping[str, Any], *args: Any) -> dict[str, Any]:
         tensors = {
             name: asarray(value).detach().requires_grad_()
@@ -226,10 +229,14 @@ def differentiate_along(
     from torch.autograd import forward_ad
 
     _load_forward_mode()
-    tensors = {key: asarray(value).detach() for key, value in parameters.items()}
-    tangent = torch.full_like(tensors[name], step)
     # Functions from torch.compile() do not support forward-mode differentiation
-    with torch.compiler.set_stance("force_eager"), forward_ad.dual_level():
+    with (
+        torch.inference_mode(mode=False),
+        torch.compiler.set_stance("force_eager"),
+        forward_ad.dual_level(),
+    ):
+        tensors = {key: asarray(value).detach() for key, value in parameters.items()}
+        tangent = torch.full_like(tensors[name], step)
         tensors[name] = forward_ad.make_dual(tensors[name], tangent)
         value, derivative = forward_ad.unpack_dual(asarray(function(tensors)))
         return torch.zeros_like(value) if derivative is None else derivative
