@@ -4,9 +4,10 @@ All estimators have to implement the `.Estimator` interface.
 
 On the JAX and TensorFlow backends, estimators keep the data as it was at construction
 and JIT-compile their analytic gradient. On the JAX backend, they also JIT-compile their
-analytic Hessian. Estimators of the same type share the compiled derivatives if their
-functions are the same or derived from each other through
-`~.ParametrizedFunction.with_parameters`.
+analytic Hessian. On the PyTorch backend, estimators copy the data at construction as
+well, but compute the gradient and Hessian without compiling them. Estimators of the
+same type share the compiled derivatives if their functions are the same or derived from
+each other through `~.ParametrizedFunction.with_parameters`.
 
 On a CPU, the JAX backend computes the gradient over a large data sample in chunks of
 events. The function therefore has to compute the value for each event independently of
@@ -25,6 +26,7 @@ import numpy as np
 from tensorwaves.config import initialize
 from tensorwaves.data._data_sample import get_number_of_events
 from tensorwaves.data.transform import SympyDataTransformer
+from tensorwaves.function import _torch
 from tensorwaves.function._backend import (
     _convert_to_tensors,
     find_function,
@@ -49,7 +51,7 @@ if TYPE_CHECKING:
 
     import sympy as sp
 
-EstimatorBackend = Literal["jax", "numba", "numpy", "tensorflow"]
+EstimatorBackend = Literal["jax", "numba", "numpy", "tensorflow", "torch"]
 """Computational backend with which an estimator can compute its sums.
 
 This set is smaller than what :func:`.create_function` accepts, because that function
@@ -122,7 +124,7 @@ def _determine_backend(function: Callable, backend: str | None) -> EstimatorBack
     >>> _determine_backend(function=abs, backend="math")
     Traceback (most recent call last):
         ...
-    ValueError: Backend must be one of ['jax', 'numba', 'numpy', 'tensorflow'], got "math"
+    ValueError: Backend must be one of ['jax', 'numba', 'numpy', 'tensorflow', 'torch'], got "math"
     """
     if backend is None:
         backend = getattr(function, "backend", None)
@@ -222,6 +224,11 @@ def gradient_creator(
 
         return tensorflow_gradient
 
+    if backend == "torch":
+        initialize("torch")
+        torch_gradient = _torch.differentiate(function)
+        return lambda parameters: torch_gradient(_coerce_parameter_types(parameters))
+
     def raise_gradient_not_implemented(
         parameters: Mapping[str, ParameterValue],
     ) -> dict[str, ParameterValue]:
@@ -296,9 +303,9 @@ def jacobian_creator(
     [1.0, 2.0, 3.0]
 
     The derivatives are computed with forward-mode differentiation, which is efficient
-    if there are more array elements than parameters. The computation is JIT-compiled in
-    the first call, so the ``function`` should not depend on variables that change
-    between calls.
+    if there are more array elements than parameters. Except on the PyTorch backend, the
+    computation is JIT-compiled in the first call, so the ``function`` should not depend
+    on variables that change between calls.
 
     See :func:`gradient_creator` for how the ``backend`` is determined.
     """
@@ -307,6 +314,8 @@ def jacobian_creator(
         differentiate = _jit_compile(_create_jax_jacobian(function), backend)
     elif backend == "tensorflow":
         differentiate = _jit_compile(_create_tensorflow_jacobian(function), backend)
+    elif backend == "torch":
+        differentiate = _create_torch_jacobian(function)
     else:
 
         def raise_jacobian_not_implemented(
@@ -380,6 +389,22 @@ def _create_tensorflow_jacobian(function: Callable[..., Any], /) -> Callable[...
     return jacobian
 
 
+def _create_torch_jacobian(function: Callable[..., Any], /) -> Callable[..., Any]:
+    initialize("torch")
+
+    def differentiate(parameters: Mapping[str, Any], name: str, step: complex) -> Any:
+        derivative = _torch.differentiate_along(function, parameters, name, step)
+        _require_real_values(is_complex=derivative.is_complex())
+        return derivative.detach().cpu().numpy()
+
+    def jacobian(parameters: Mapping[str, Any]) -> dict[str, Any]:
+        directions = _create_directions(parameters, np.iscomplexobj)
+        derivatives = [differentiate(parameters, *d) for d in directions]
+        return _merge_directions(directions, derivatives)
+
+    return jacobian
+
+
 def _create_directions(
     parameters: Mapping[str, Any], is_complex: Callable[[Any], bool]
 ) -> list[tuple[str, complex]]:
@@ -445,7 +470,7 @@ def _to_numpy(derivatives: Mapping[str, Any], /) -> dict[str, Any]:
 
 
 def _jit_compile(function: Callable, backend: EstimatorBackend) -> Callable:
-    if backend in {"jax", "tensorflow"}:
+    if backend in {"jax", "tensorflow", "torch"}:
         return get_jit_compile_decorator(backend, use_jit=None)(function)
     return function
 
@@ -509,6 +534,9 @@ def _convert_arrays_to_backend(
     if backend in {"jax", "tensorflow"}:
         asarray = find_function("asarray", backend)
         return {key: asarray(array) for key, array in data.items()}
+    if backend == "torch":
+        copy_array = find_function("array", backend)
+        return {key: copy_array(array) for key, array in data.items()}
     return data
 
 
@@ -530,7 +558,7 @@ def _create_gradient(
     if chunk_size is not None and chunk_size < 1:
         msg = f"Gradient chunk size has to be at least 1, got {chunk_size}"
         raise ValueError(msg)
-    if backend not in {"jax", "tensorflow"}:
+    if backend not in {"jax", "tensorflow", "torch"}:
 
         def raise_gradient_not_implemented(
             parameters: Mapping[str, ParameterValue],
@@ -545,16 +573,10 @@ def _create_gradient(
         if backend == "tensorflow":
             objective = _create_objective(create_core, function, backend)
             return _jit_compile(_differentiate_tensorflow(objective), backend)
-
-        initialize("jax")
-        import jax  # ruff:ignore[import-outside-top-level]
-
-        intensity = function
-        if chunk_size is not None:
-            intensity = _chunk_backward_pass(function, chunk_size)
-        elif jax.default_backend() == "cpu":
-            intensity = _chunk_backward_pass(function, _GRADIENT_CHUNK_SIZE)
-        return jax.jit(jax.grad(_create_objective(create_core, intensity, backend)))
+        if backend == "torch":
+            objective = _create_objective(create_core, function, backend)
+            return _torch.differentiate(objective)
+        return _compile_jax_gradient(create_core, function, chunk_size)
 
     compiled_gradient = _get_or_compile(
         function,
@@ -570,9 +592,26 @@ def _create_gradient(
         gradient = compiled_gradient(parameters, function.parameters, *data_args)
         if backend == "tensorflow":
             return _to_numpy(gradient)
+        if backend == "torch":
+            return gradient
         return _conjugate_complex_gradient(gradient)
 
     return gradient
+
+
+def _compile_jax_gradient(
+    create_core: Callable[[EstimatorBackend], Callable],
+    function: Callable[..., Array],
+    chunk_size: int | None,
+) -> Callable:
+    initialize("jax")
+    import jax  # ruff:ignore[import-outside-top-level]
+
+    if chunk_size is None and jax.default_backend() == "cpu":
+        chunk_size = _GRADIENT_CHUNK_SIZE
+    if chunk_size is not None:
+        function = _chunk_backward_pass(function, chunk_size)
+    return jax.jit(jax.grad(_create_objective(create_core, function, backend="jax")))
 
 
 def _chunk_backward_pass(
@@ -689,7 +728,7 @@ def _create_hessian(
     if chunk_size is not None and chunk_size < 1:
         msg = f"Hessian chunk size has to be at least 1, got {chunk_size}"
         raise ValueError(msg)
-    if backend != "jax":
+    if backend not in {"jax", "torch"}:
 
         def raise_hessian_not_implemented(
             parameters: Mapping[str, ParameterValue],
@@ -701,23 +740,13 @@ def _create_hessian(
         return raise_hessian_not_implemented
 
     def compile_hessian() -> Callable:
+        objective = _create_objective(create_core, function, backend)
+        real_objective = _create_real_objective(objective)
+        if backend == "torch":
+            return _torch.create_hessian(real_objective, chunk_size)
+
         initialize("jax")
         import jax  # ruff:ignore[import-outside-top-level]
-
-        objective = _create_objective(create_core, function, backend)
-
-        def real_objective(
-            coordinates: Array,
-            is_complex: tuple[tuple[str, bool], ...],
-            default_parameters: Mapping[str, ParameterValue],
-            *data_args: DataSample | Array | float | None,
-        ) -> float:
-            values = iter(coordinates)
-            parameters = {
-                name: next(values) + 1j * next(values) if complex_ else next(values)
-                for name, complex_ in is_complex
-            }
-            return objective(parameters, default_parameters, *data_args)
 
         # cspell:ignore argnums
         return jax.jit(
@@ -750,6 +779,25 @@ def _create_hessian(
         )
 
     return hessian
+
+
+def _create_real_objective(objective: Callable[..., float], /) -> Callable[..., float]:
+    """Express an objective in an array of real and imaginary parts of its parameters."""
+
+    def real_objective(
+        coordinates: Array,
+        is_complex: tuple[tuple[str, bool], ...],
+        default_parameters: Mapping[str, ParameterValue],
+        *data_args: DataSample | Array | float | None,
+    ) -> float:
+        values = iter(coordinates)
+        parameters = {
+            name: next(values) + 1j * next(values) if complex_ else next(values)
+            for name, complex_ in is_complex
+        }
+        return objective(parameters, default_parameters, *data_args)
+
+    return real_objective
 
 
 def _differentiate_twice(

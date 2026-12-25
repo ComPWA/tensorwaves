@@ -115,7 +115,9 @@ def domain_and_data_sample(
 
 def describe_optimize():
     @pytest.mark.parametrize("optimizer_type", [Minuit2, ScipyMinimizer])
-    @pytest.mark.parametrize("backend", ["jax", "numpy", "numba", "tensorflow"])
+    @pytest.mark.parametrize(
+        "backend", ["jax", "numpy", "numba", "tensorflow", "torch"]
+    )
     def it_recovers_the_parameters_that_generated_the_data(
         backend: EstimatorBackend,
         domain_and_data_sample: tuple[DataSample, DataSample],

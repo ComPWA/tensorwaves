@@ -1,5 +1,6 @@
 import os
 import subprocess
+import sys
 
 import requests
 from sphinx_api_relink.helpers import (
@@ -214,12 +215,16 @@ intersphinx_mapping = {
         f"https://pandas.pydata.org/pandas-docs/version/{pin_minor(package_name='pandas')}",
         None,
     ),
-    "python": ("https://docs.python.org/3", None),
+    "python": (
+        f"https://docs.python.org/{sys.version_info.major}.{sys.version_info.minor}",
+        None,
+    ),
     "qrules": (f"https://qrules.readthedocs.io/{pin('qrules')}", None),
     "rich": ("https://rich.readthedocs.io/en/stable", None),
     "scipy": (get_scipy_url(), None),
     "sympy": ("https://docs.sympy.org/latest", None),
     "tensorflow": (get_tensorflow_url(), "tensorflow.inv"),
+    "torch": (f"https://docs.pytorch.org/docs/{pin_minor('torch')}", None),
 }
 mermaid_height = "auto"  # do not stretch diagrams to the default 500px
 mermaid_init_config = {

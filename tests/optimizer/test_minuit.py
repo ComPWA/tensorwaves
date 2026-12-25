@@ -102,6 +102,16 @@ def describe_Minuit2():
             with pytest.raises(NotImplementedError, match="NoHessian"):
                 optimizer.optimize(NoHessian(), {"x": 0.5, "y": 2.0})
 
+    def it_finds_the_same_minimum_with_torch_as_with_jax():
+        optimizer = Minuit2(derivatives="hessian")
+        expected, result = (
+            optimizer.optimize(*_create_gaussian_fit(backend))
+            for backend in ["jax", "torch"]
+        )
+        assert result.minimum_valid
+        assert result.parameter_values == pytest.approx(expected.parameter_values)
+        assert result.parameter_errors == pytest.approx(expected.parameter_errors)
+
     def describe_fixed_parameters():
         def it_computes_the_same_errors_as_with_the_gradient():
             estimator, initial_parameters = _create_gaussian_fit()
@@ -162,13 +172,15 @@ def describe_Minuit2():
         assert not result.minimum_valid
 
 
-def _create_gaussian_fit() -> tuple[UnbinnedNLL, dict[str, float]]:
+def _create_gaussian_fit(
+    backend: str = "jax",
+) -> tuple[UnbinnedNLL, dict[str, float]]:
     x, m, s, b = sp.symbols("x m s b")
     initial_parameters = {"m": 0.3, "s": 1.3, "b": 0.1}
     function = create_parametrized_function(
         expression=sp.exp(-(((x - m) / s) ** 2) / 2) + b,
         parameters={m: 0.3, s: 1.3, b: 0.1},
-        backend="jax",
+        backend=backend,
     )
     rng = np.random.default_rng(seed=0)
     signal = rng.normal(size=5_000)
