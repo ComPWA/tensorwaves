@@ -397,6 +397,8 @@ class TFSummary(Callback):
 class YAMLSummary(Callback, Loadable):
     """Write current fit parameters and the estimator value to a YAML file.
 
+    Complex-valued parameters are written as Python-like strings, such as ``1+2j``.
+
     :param filename: The name of output YAML file to write the logs to.
     :param step_size: The number of function calls between each log entry.
     :param git_friendly: If `True`, entries that are differ per run in reproducible
@@ -462,7 +464,10 @@ class YAMLSummary(Callback, Loadable):
     def load_latest_parameters(filename: Path | str) -> dict:
         with open(filename) as stream:
             fit_stats = yaml.load(stream, Loader=_SummaryLoader)  # ruff:ignore[unsafe-yaml-load]
-        return fit_stats["parameters"]
+        return {
+            name: _parse_number(value) if isinstance(value, str) else value
+            for name, value in fit_stats["parameters"].items()
+        }
 
 
 def _cast_value(value: Any) -> ParameterValue:
@@ -472,8 +477,22 @@ def _cast_value(value: Any) -> ParameterValue:
     return float(value)
 
 
+def _parse_number(value: str) -> ParameterValue:
+    """Convert a string to a real number if possible and to a complex one otherwise.
+
+    >>> _parse_number("1e-7")
+    1e-07
+    >>> _parse_number("1.5-2j")
+    (1.5-2j)
+    """
+    try:
+        return float(value)
+    except ValueError:
+        return complex(value)
+
+
 class _SummaryLoader(yaml.SafeLoader):
-    """Safe loader that also reads the complex values `YAMLSummary` writes."""
+    """Safe loader that also reads the complex tag from TensorWaves v0.5 and older."""
 
 
 _SummaryLoader.add_constructor(
@@ -485,6 +504,13 @@ _SummaryLoader.add_constructor(
 class _IncreasedIndent(yaml.Dumper):
     def increase_indent(self, flow: bool = False, indentless: bool = False) -> None:
         return super().increase_indent(flow, False)
+
+
+def _represent_complex(dumper: yaml.Dumper, value: complex) -> yaml.ScalarNode:
+    return dumper.represent_str(str(value).strip("()"))
+
+
+_IncreasedIndent.add_representer(complex, _represent_complex)
 
 
 def _close_stream(stream: IO | None) -> None:
