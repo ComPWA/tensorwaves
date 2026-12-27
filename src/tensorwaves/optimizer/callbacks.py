@@ -461,7 +461,7 @@ class YAMLSummary(Callback, Loadable):
     @staticmethod
     def load_latest_parameters(filename: Path | str) -> dict:
         with open(filename) as stream:
-            fit_stats = yaml.load(stream, Loader=yaml.Loader)  # ruff:ignore[unsafe-yaml-load]
+            fit_stats = yaml.load(stream, Loader=_SummaryLoader)  # ruff:ignore[unsafe-yaml-load]
         return fit_stats["parameters"]
 
 
@@ -470,6 +470,16 @@ def _cast_value(value: Any) -> ParameterValue:
     if np.iscomplex(value) or isinstance(value, complex):
         return complex(value)
     return float(value)
+
+
+class _SummaryLoader(yaml.SafeLoader):
+    """Safe loader that also reads the complex values `YAMLSummary` writes."""
+
+
+_SummaryLoader.add_constructor(
+    tag="tag:yaml.org,2002:python/complex",
+    constructor=lambda loader, node: complex(loader.construct_scalar(node)),
+)
 
 
 class _IncreasedIndent(yaml.Dumper):
