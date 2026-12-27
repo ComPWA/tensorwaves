@@ -533,7 +533,7 @@ def prepare_caching(
     expression: sp.Expr,
     parameters: Mapping[sp.Basic, ParameterValue],
     free_parameters: Iterable[sp.Basic],
-    fix_order: bool = False,
+    fix_order: bool = False,  # ruff:ignore[unused-function-parameter]
 ) -> tuple[sp.Expr, dict[sp.Basic, sp.Expr]]:
     """Prepare an expression for optimizing with caching.
 
@@ -560,10 +560,8 @@ def prepare_caching(
     :param free_parameters: `~sympy.core.symbol.Symbol` instances in the main
         ``expression`` that are to be considered parameters and that will be optimized
         by an `.Optimizer` later on.
-    :param fix_order: If `False`, the generated symbols for the sub-expressions are not
-        deterministic, because they depend on the hashes of those sub-expressions.
-        Setting this to `True` makes the order deterministic, but this is slower,
-        because requires lambdifying each sub-expression to `str` first.
+    :param fix_order: This argument has no effect, because the order of the generated
+        symbols is always deterministic.
 
     .. seealso::
 
@@ -583,8 +581,16 @@ def prepare_caching(
             fixed_parameter_values[par] = value
     expression = expression.xreplace(fixed_parameter_values)
 
-    cache_expression, sub_expressions = extract_constant_sub_expressions(
-        expression, free_parameters, fix_order
+    from ._optimize import separate_constants
+
+    cache_expression, sub_expressions = separate_constants(
+        expression,
+        free_symbols=free_parameters,
+        complex_symbols=[
+            par
+            for par, value in free_parameter_values.items()
+            if isinstance(value, complex)
+        ],
     )
     remaining_variables = (
         _get_free_symbols(cache_expression) - set(sub_expressions) - set(parameters)
