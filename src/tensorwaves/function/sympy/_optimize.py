@@ -4,6 +4,7 @@ The functions in this module change the order of operations, but not the mathema
 result. They are used to select the constants that can be cached.
 """
 
+# cspell:ignore coeff torchcode
 from __future__ import annotations
 
 import math
@@ -55,7 +56,7 @@ def replace_symbols(
     def visit(node: sp.Basic) -> sp.Basic:
         if node in results:
             return results[node]
-        if type(node)._xreplace is not sp.Basic._xreplace:
+        if type(node)._xreplace is not sp.Basic._xreplace:  # ruff:ignore[private-member-access]
             result = node.xreplace(replacements)
         else:
             args = [visit(a) if isinstance(a, sp.Basic) else a for a in node.args]
@@ -380,7 +381,7 @@ class _ConstantSeparator:
         self.__free_symbols = set(free_symbols)
         self.__previous = previous
         self.__keep_shared_sums = keep_shared_sums
-        self.__multipliers: dict[sp.Basic, set[sp.Expr]] = {}
+        self.multipliers: dict[sp.Basic, set[sp.Expr]] = {}
         """The constants by which each sum is multiplied."""
         self.real_factors: dict[sp.Expr, set[sp.Expr]] = {}
         """The real constants by which each complex constant is multiplied."""
@@ -458,7 +459,7 @@ class _ConstantSeparator:
 
     @property
     def has_shared_sums(self) -> bool:
-        return any(len(constants) > 1 for constants in self.__multipliers.values())
+        return any(len(constants) > 1 for constants in self.multipliers.values())
 
     def __is_shared(
         self, node: sp.Mul, factors: list[dict[sp.Expr, sp.Expr]], constant: sp.Expr
@@ -467,10 +468,10 @@ class _ConstantSeparator:
         if not (self.__keep_shared_sums and self.__get_kind(constant)[1]):
             return False
         i = next(i for i, terms in enumerate(factors) if len(terms) > 1)
-        self.__multipliers.setdefault(node.args[i], set()).add(constant)
+        self.multipliers.setdefault(node.args[i], set()).add(constant)
         if self.__previous is None:
             return False
-        return len(self.__previous.__multipliers.get(node.args[i], ())) > 1
+        return len(self.__previous.multipliers.get(node.args[i], ())) > 1
 
     def __combine(self, terms: dict[sp.Expr, sp.Expr]) -> sp.Expr:
         """Add the terms, of which those with the same constant are added first."""
@@ -662,7 +663,7 @@ class _Program:
                 assignments.append((symbol, value))
         return assignments[::-1]
 
-    def split(self, node: sp.Basic) -> _Parts:  # ruff:ignore[complex-structure, too-many-return-statements]
+    def split(self, node: sp.Basic) -> _Parts:  # ruff:ignore[complex-structure, too-many-branches, too-many-return-statements]
         if node in self.__parts:
             return self.__parts[node]
         if isinstance(node, sp.Symbol):
