@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 import sympy as sp
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+    from collections.abc import Collection, Iterable, Mapping, Sequence
 
     from sympy.printing.printer import Printer
 
@@ -355,8 +355,8 @@ class RealPart(_Unevaluated):
 
     SymPy expands the argument of `~sympy.functions.elementary.complexes.re` every time
     that an expression is rebuilt, for instance with
-    :meth:`~sympy.core.basic.Basic.xreplace` or when it is unpickled. This takes
-    minutes to hours for large expressions, such as the elements of an inverted matrix.
+    :meth:`~sympy.core.basic.Basic.xreplace` or when it is unpickled. This takes minutes
+    to hours for large expressions, such as the elements of an inverted matrix.
     """
 
     _original = sp.re
@@ -446,7 +446,9 @@ class _ConstantSeparator:
             factors = [self.__separate(arg) for arg in node.args]
             sums = [terms for terms in factors if len(terms) > 1]
             free = [f for terms in factors if len(terms) == 1 for f in terms]
-            constant = [k for terms in factors if len(terms) == 1 for k in terms.values()]
+            constant = [
+                k for terms in factors if len(terms) == 1 for k in terms.values()
+            ]
             if len(sums) != 1 or self.__is_shared(node, factors, sp.Mul(*constant)):
                 # Expanding a product of sums increases the number of terms
                 free += map(self.__combine, sums)
@@ -478,9 +480,9 @@ class _ConstantSeparator:
             factor, remainder = self.__split_shared_factor(remainder)
             pair = coefficient, sp.Mul(free, factor)
             grouped.setdefault(remainder, []).append(pair)
-        return sp.Add(*(
-            self.__multiply(constant, free) for constant, free in grouped.items()
-        ))
+        return sp.Add(
+            *(self.__multiply(constant, free) for constant, free in grouped.items())
+        )
 
     def __split_shared_factor(self, constant: sp.Expr) -> tuple[sp.Expr, sp.Expr]:
         """Split off a complex constant that is multiplied by several real ones.
