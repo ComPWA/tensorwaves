@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 from tqdm.auto import tqdm
@@ -11,14 +11,8 @@ from tqdm.auto import tqdm
 from tensorwaves.function._backend import raise_missing_module_error
 from tensorwaves.interface import DataGenerator, DataSample, RealNumberGenerator
 
-from ._data_sample import (
-    finalize_progress_bar,
-    get_number_of_events,
-    merge_events,
-    select_events,
-    select_to_numpy,
-    to_numpy,
-)
+from ._data_sample import finalize_progress_bar
+from ._event_pool import create_event_pool, get_maximum
 from .rng import NumpyUniformRNG, TFUniformRealNumberGenerator, UniformRNG
 
 if TYPE_CHECKING:
@@ -57,9 +51,11 @@ class PhaseSpaceGenerator(DataGenerator):
         but the events differ from those that are generated without this option for the
         same seed. See :doc:`/amplitude-analysis/phase-space`.
     :param backend: Computational backend used by `WeightedPhaseSpaceGenerator`.
+    :param to_numpy: Set to `False` to select the events on the device of the
+        ``backend`` and to return arrays of that ``backend``, which can be on a GPU.
     """
 
-    def __init__(
+    def __init__(  # ruff:ignore[too-many-parameters]
         self,
         initial_state_mass: float,
         final_state_masses: Mapping[int, float],
@@ -67,14 +63,20 @@ class PhaseSpaceGenerator(DataGenerator):
         *,
         adaptive_max_weight: bool = False,
         backend: Backend = "numpy",
+        to_numpy: bool = True,
     ) -> None:
         self.__phsp_generator = WeightedPhaseSpaceGenerator(
             initial_state_mass, final_state_masses, backend=backend
         )
         self.__bunch_size = bunch_size
         self.__adaptive_max_weight = adaptive_max_weight
+        self.__to_numpy = to_numpy
         # https://github.com/ComPWA/tensorwaves/issues/395
         self.show_progress = True
+
+    @property
+    def backend(self) -> Backend:
+        return self.__phsp_generator.backend
 
     def generate(self, size: int, rng: RealNumberGenerator) -> DataSample:
         r"""Generate a `.DataSample` of phase space four-momenta.
@@ -87,42 +89,55 @@ class PhaseSpaceGenerator(DataGenerator):
             :ref:`amplitude-analysis:2.1 Generate phase space sample` and
             :doc:`/amplitude-analysis/phase-space`
         """
+        return self.__generate(
+            size, rng, show_progress=self.show_progress, to_numpy=self.__to_numpy
+        )
+
+    def _generate_on_device(self, size: int, rng: RealNumberGenerator) -> DataSample:
+        """Generate a sample as arrays of the backend, which can be on a GPU."""
+        return self.__generate(size, rng, show_progress=False, to_numpy=False)
+
+    def __generate(
+        self,
+        size: int,
+        rng: RealNumberGenerator,
+        *,
+        show_progress: bool,
+        to_numpy: bool,
+    ) -> DataSample:
+        if size <= 0:
+            return {}
         progress_bar = tqdm(
             total=size,
             desc="Generating phase space sample",
-            disable=not self.show_progress or _LOGGER.level > logging.WARNING,
+            disable=not show_progress or _LOGGER.level > logging.WARNING,
         )
-        momentum_pool: DataSample = {}
-        max_weight = 0.0
-        while get_number_of_events(momentum_pool) < size:
+        pool = None
+        max_weight = 0.0 if self.__adaptive_max_weight else _MAX_PHASESPACE_WEIGHT
+        while pool is None or len(pool) < size:
             phsp_momenta = self.__phsp_generator._generate_on_device(  # ruff:ignore[private-member-access]
                 self.__bunch_size, rng
             )
-            weights = to_numpy(phsp_momenta["weights"])
+            weights = phsp_momenta.pop("weights")
+            if pool is None:
+                pool = create_event_pool(phsp_momenta, size, to_numpy=to_numpy)
             if self.__adaptive_max_weight:
-                bunch_max = float(np.max(weights))
+                bunch_max = get_maximum(weights)
                 if bunch_max > max_weight:
                     max_weight = min(1.05 * bunch_max, _MAX_PHASESPACE_WEIGHT)
-                    if get_number_of_events(momentum_pool) > 0:
+                    if len(pool) > 0:
                         _LOGGER.info(
                             f"Bunch maximum weight {bunch_max} exceeds the estimated"
                             " maximum weight. Restarting generation!"
                         )
-                        momentum_pool = {}
+                        pool.clear()
                         progress_bar.update(n=-progress_bar.n)
-                hit_and_miss_randoms = rng(self.__bunch_size, max_value=max_weight)
-            else:
-                hit_and_miss_randoms = rng(self.__bunch_size)
-            bunch = select_to_numpy(
-                sample=phsp_momenta, mask=weights > to_numpy(hit_and_miss_randoms)
+            pool.add(
+                phsp_momenta, rng(self.__bunch_size, max_value=max_weight), weights
             )
-            momentum_pool = merge_events(momentum_pool, bunch)
-            progress_bar.update(n=get_number_of_events(bunch))
+            progress_bar.update(n=len(pool) - progress_bar.n)
         finalize_progress_bar(progress_bar)
-        phsp = select_events(momentum_pool, selector=slice(None, size))
-        if len(phsp) != 0:
-            del phsp["weights"]
-        return phsp
+        return pool.get_events(size)
 
 
 class WeightedPhaseSpaceGenerator(DataGenerator):
@@ -133,9 +148,11 @@ class WeightedPhaseSpaceGenerator(DataGenerator):
     :param initial_state_mass: Mass of the decaying state.
     :param final_state_masses: Masses keyed by final-state ID.
     :param backend: Computational backend used to generate the sample. The
-        ``tensorflow`` and ``jax`` backends require the ``tf`` and ``jax`` extras.
-        Generated arrays are always NumPy arrays. Any `.RealNumberGenerator` can be
-        used. A foreign stream supplies a seed, keeping samples reproducible.
+        ``tensorflow`` and ``jax`` backends require the ``tf`` and ``jax`` extras. Any
+        `.RealNumberGenerator` can be used. A foreign stream supplies a seed, keeping
+        samples reproducible.
+    :param to_numpy: Set to `False` to return arrays of the ``backend``, which can be on
+        a GPU, instead of NumPy arrays.
 
     .. seealso::
 
@@ -148,11 +165,13 @@ class WeightedPhaseSpaceGenerator(DataGenerator):
         final_state_masses: Mapping[int, float],
         *,
         backend: Backend = "numpy",
+        to_numpy: bool = True,
     ) -> None:
         if backend not in _BACKEND_EXTRAS:
             msg = f'Backend must be one of {sorted(_BACKEND_EXTRAS)}, got "{backend}"'
             raise ValueError(msg)
         self.__backend = backend
+        self.__to_numpy = to_numpy
         _activate_backend(backend)
         import phasespace  # ruff:ignore[import-outside-top-level]
 
@@ -175,9 +194,13 @@ class WeightedPhaseSpaceGenerator(DataGenerator):
             of weights. The four-momenta are arrays of shape :math:`n \times 4`.
         """
         sample = self._generate_on_device(size, rng)
+        if not self.__to_numpy:
+            return sample
         return {key: np.asarray(array) for key, array in sample.items()}
 
-    def _generate_on_device(self, size: int, rng: RealNumberGenerator) -> DataSample:
+    def _generate_on_device(
+        self, size: int, rng: RealNumberGenerator
+    ) -> dict[str, Any]:
         """Generate a sample as arrays of the backend, which can be on a GPU."""
         _activate_backend(self.__backend)
         from phasespace.backend import array_api  # ruff:ignore[import-outside-top-level]
