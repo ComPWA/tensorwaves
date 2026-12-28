@@ -114,7 +114,7 @@ class PhaseSpaceGenerator(DataGenerator):
             else:
                 hit_and_miss_randoms = rng(self.__bunch_size)
             bunch = select_to_numpy(
-                phsp_momenta, mask=weights > to_numpy(hit_and_miss_randoms)
+                sample=phsp_momenta, mask=weights > to_numpy(hit_and_miss_randoms)
             )
             momentum_pool = merge_events(momentum_pool, bunch)
             progress_bar.update(n=get_number_of_events(bunch))

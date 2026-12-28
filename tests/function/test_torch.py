@@ -1,4 +1,5 @@
 # ruff: file-ignore[suspicious-pickle-import, suspicious-pickle-usage]
+# cspell:ignore sinc
 import operator
 import pickle
 
@@ -12,6 +13,7 @@ from tensorwaves.estimator import (
     gradient_creator,
     jacobian_creator,
 )
+from tensorwaves.function._backend import find_function
 from tensorwaves.function._torch import CompiledFunction, array, asarray, create_hessian
 from tensorwaves.function.sympy import create_function, create_parametrized_function
 
@@ -79,6 +81,18 @@ def describe_jacobian_creator():
         np.testing.assert_allclose(jacobian({"y": 0.5})["y"], expected)
 
 
+def describe_find_function():
+    @pytest.mark.parametrize("name", ["mean", "sum"])
+    def it_reduces_numpy_arrays(name: str):
+        values = np.array([[1.0, 2.0], [3.0, 5.0]])
+        torch_function = find_function(name, "torch")
+        numpy_function = find_function(name, "numpy")
+        assert torch_function(values).item() == numpy_function(values)
+        np.testing.assert_allclose(
+            torch_function(values, axis=-1), numpy_function(values, axis=-1)
+        )
+
+
 def describe_inference_mode():
     """PyTorch does not record operations for differentiation in this mode."""
 
@@ -135,6 +149,11 @@ def describe_create_function():
             sp.conjugate(x + sp.I * y),
             sp.arg(x + sp.I),
             sp.atan2(y, x),
+            sp.sign(x),
+            sp.sign(x + sp.I * y),
+            sp.Mod(x, 2),
+            sp.Heaviside(x),
+            sp.sinc(x),
         ],
         ids=str,
     )
