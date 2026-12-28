@@ -9,24 +9,17 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 from tqdm.auto import tqdm
 
-from tensorwaves.config import _initialize_tensorflow
 from tensorwaves.function import ParametrizedBackendFunction, PositionalArgumentFunction
-from tensorwaves.function._backend import (
-    get_backend_modules,
-    get_jit_compile_decorator,
-    raise_missing_module_error,
-)
+from tensorwaves.function._backend import get_backend_modules, get_jit_compile_decorator
 
 if TYPE_CHECKING:  # pragma: no cover
     from collections.abc import Callable, Iterable, Mapping, Sequence
 
     import sympy as sp
-    from sympy.printing.printer import Printer
 
     from tensorwaves.interface import ParameterValue
 
     Symbolic = TypeVar("Symbolic", bound=sp.Basic)
-    _CSE = bool | Callable[[sp.Expr], tuple[list[tuple[sp.Symbol, sp.Expr]], sp.Expr]]
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -241,7 +234,7 @@ def _lambdify_normal_or_fast(  # ruff:ignore[too-many-parameters, too-many-posit
     )
 
 
-def lambdify(  # ruff:ignore[complex-structure]
+def lambdify(
     expression: sp.Expr,
     symbols: Sequence[sp.Basic],
     backend: str,
@@ -257,119 +250,28 @@ def lambdify(  # ruff:ignore[complex-structure]
         want to serve as **positional arguments** in the lambdified function. Note that
         positional arguments are **ordered**.
     :param backend: Computational back-end in which to express the lambdified function.
-    :param use_cse: Lambdify with common sub-expressions (see ``cse`` argument in
-        :func:`~sympy.utilities.lambdify.lambdify`).
+    :param use_cse: See :func:`create_function`.
     :param use_jit: See :func:`create_function`.
     """
     import sympy as sp
 
+    from ._generate import SELF_COMPILING_BACKENDS, Program, generate_function
     from ._specialize import SpecializedFunction
     from ._tree import find_common_sub_expressions
 
+    jit_compile = get_jit_compile_decorator(backend, use_jit)
+    get_backend_modules(backend)  # sets the precision before a function is traced
+    generate = partial(generate_function, backend=backend, use_jit=use_jit)
     if use_cse:
         expression, symbols = _rename_symbols(expression, symbols)
-
-    def create(lambdify_with: Callable[[_CSE], Callable]) -> Callable:
-        if not use_cse:
-            return lambdify_with(False)
-        if not isinstance(expression, sp.Expr):
-            return lambdify_with(find_common_sub_expressions)
-        return SpecializedFunction(lambdify_with, symbols)
-
-    def jax_lambdify(cse: _CSE) -> Callable:
-        from ._printer import JaxPrinter
-
-        return _sympy_lambdify(expression, symbols, modules, cse, JaxPrinter())
-
-    def numba_lambdify(cse: _CSE) -> Callable:
-        def numpy_lambdify() -> Callable:
-            return _sympy_lambdify(expression, symbols, "numpy", cse)
-
-        if use_jit is False:
-            return numpy_lambdify()
-        from tensorwaves.function._numba import (
-            compile_element_wise,
-            get_kernel_functions,
-            is_element_wise,
+    if use_cse and isinstance(expression, sp.Expr):
+        function = SpecializedFunction(expression, symbols, generate)
+    else:
+        assignments, result = (
+            find_common_sub_expressions(expression) if use_cse else ([], expression)
         )
-
-        from ._printer import NumbaPrinter
-
-        kernel = _sympy_lambdify(
-            expression,
-            symbols,
-            modules=[get_kernel_functions(), "numpy"],
-            printer=NumbaPrinter(),
-            cse=cse,
-        )
-        if not is_element_wise(kernel):
-            return numpy_lambdify()
-        free_symbols = _get_free_symbols(expression)
-        return compile_element_wise(
-            kernel,
-            used_arguments=[symbol in free_symbols for symbol in symbols],
-            create_fallback=numpy_lambdify,
-        )
-
-    def tensorflow_lambdify(cse: _CSE) -> Callable:
-        try:
-            tnp = _initialize_tensorflow().experimental.numpy
-        except ImportError:  # pragma: no cover
-            raise_missing_module_error("tensorflow", extras_require="tf")
-        from ._printer import TensorflowPrinter, integer_power
-
-        functions = {
-            "imag": partial(_get_part, "imag", tnp.imag),
-            "integer_power": integer_power,
-            "len": _get_static_length,
-            "real": partial(_get_part, "real", tnp.real),
-        }
-        return _sympy_lambdify(
-            expression,
-            symbols,
-            modules=[functions, tnp],
-            printer=TensorflowPrinter(),
-            cse=cse,
-        )
-
-    def torch_lambdify(cse: _CSE) -> Callable:
-        from tensorwaves.function._torch import get_numpy_namespace
-
-        from ._printer import TorchPrinter, integer_power
-
-        function = _sympy_lambdify(
-            expression,
-            symbols,
-            modules=[{**get_numpy_namespace(), "integer_power": integer_power}],
-            printer=TorchPrinter(),
-            cse=cse,
-        )
-        return get_jit_compile_decorator("torch", use_jit)(function)
-
-    def default_lambdify(cse: _CSE) -> Callable:
-        return _sympy_lambdify(expression, symbols, get_backend_modules(backend), cse)
-
-    jit_compile = get_jit_compile_decorator(backend, use_jit)
-    modules = get_backend_modules(backend)
-    if backend == "jax":
-        return jit_compile(create(jax_lambdify))
-    if backend == "numba":
-        return create(numba_lambdify)
-    if backend == "tensorflow":
-        return jit_compile(create(tensorflow_lambdify))
-    if backend == "torch":
-        return create(torch_lambdify)
-    return jit_compile(create(default_lambdify))
-
-
-def _get_static_length(array: Any) -> int:
-    """Get the number of events, also from a symbolic tensor in a TensorFlow graph."""
-    return array.shape[0]
-
-
-def _get_part(name: str, function: Callable, value: Any) -> Any:
-    """Keep the parts of Python numbers weakly typed, so that they can be single precision."""
-    return getattr(value, name) if isinstance(value, complex) else function(value)
+        function = generate(Program(symbols, assignments, result))
+    return function if backend in SELF_COMPILING_BACKENDS else jit_compile(function)
 
 
 def _rename_symbols(
@@ -391,27 +293,6 @@ def _rename_symbols(
     return expression, [replacements[s] for s in symbols]
 
 
-def _sympy_lambdify(
-    expression: sp.Expr,
-    symbols: Sequence[sp.Basic],
-    modules: str | tuple | dict | list,
-    cse: _CSE,
-    printer: Printer | None = None,
-) -> Callable:
-    """Lambdify an expression, but let SymPy only see the result of ``cse``.
-
-    `~sympy.utilities.lambdify.lambdify` otherwise visits the original expression
-    several times, including all repetitions of its sub-expressions.
-    """
-    import sympy as sp
-
-    if callable(cse) and isinstance(expression, sp.Expr):
-        replacements, reduced = cse(expression)
-        expression = sp.Tuple(reduced, *(value for _, value in replacements))  # ty:ignore[invalid-assignment]
-        cse = lambda _: (replacements, reduced)  # ruff:ignore[lambda-assignment]
-    return sp.lambdify(symbols, expression, modules=modules, printer=printer, cse=cse)
-
-
 def fast_lambdify(  # ruff:ignore[too-many-parameters]
     expression: sp.Expr,
     symbols: Sequence[sp.Basic],
@@ -427,6 +308,8 @@ def fast_lambdify(  # ruff:ignore[too-many-parameters]
     For a simple example of the reasoning behind this, see
     :doc:`/usage/faster-lambdify`.
     """
+    from ._generate import SELF_COMPILING_BACKENDS
+
     top_expression, sub_expressions = split_expression(
         expression,
         min_complexity=min_complexity,
@@ -457,7 +340,7 @@ def fast_lambdify(  # ruff:ignore[too-many-parameters]
             sub_expression, symbols, backend, use_cse=use_cse, use_jit=use_jit
         )
         sub_functions.append(sub_function)
-    if backend in {"numba", "torch"}:
+    if backend in SELF_COMPILING_BACKENDS:
         use_jit = False  # the sub-functions are compiled already
     jit_compile = get_jit_compile_decorator(backend, use_jit=use_jit)
 
