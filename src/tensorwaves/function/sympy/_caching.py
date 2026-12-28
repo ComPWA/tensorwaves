@@ -54,16 +54,15 @@ def separate_constants(
        rewritten, but can be a constant as a whole.
     6. Terms with proportional constants are combined: :math:`P_1 K + P_2 (c K) = (P_1 +
        c P_2) K` for a number :math:`c`.
+    7. A complex factor that several :math:`K_j` have in common, multiplied by different
+       real constants, is split off and substituted separately.
 
     Each remaining :math:`K_j` is substituted by one new symbol, or by two for its real
-    and imaginary part if it is complex. By rules 4 and 5, :math:`P_j` can contain such
-    symbols as well.
+    and imaginary part if it contains the imaginary unit. Numbers and single symbols are
+    not substituted. By rules 4, 5, and 7, :math:`P_j` can contain new symbols as well.
 
-    Rule 3 does not always save operations. If a sum of :math:`n` terms appears in
-    products with :math:`m` different constants, it results in up to :math:`mn`
-    different :math:`K_j` instead of :math:`m + n`. The expression is therefore also
-    formulated without applying rule 3 to such sums, and the option with the lowest
-    estimated cost is returned.
+    Rule 3 can also increase the number of constants. It is therefore not applied to
+    sums that are multiplied by several constants if that has a lower estimated cost.
 
     :param complex_symbols: The free symbols that have a complex value. This is only
         used to estimate the cost.
@@ -93,6 +92,16 @@ def separate_constants(
 def _separate(
     expression: sp.Expr, free_symbols: Collection[sp.Basic], keep_shared_sums: bool
 ) -> tuple[sp.Expr, dict[sp.Symbol, sp.Expr]] | None:
+    """Separate the constants with or without expanding shared sums.
+
+    If a sum of :math:`n` terms appears in products with :math:`m` different constants,
+    expanding those products results in up to :math:`mn` different constants instead of
+    :math:`m + n`.
+
+    :param keep_shared_sums: Do not expand products with such a sum. The function
+        returns `None` if there are no such sums, because the result would be the same
+        as without this option.
+    """
     used_names = find_symbol_names(expression)
     usage = _Usage()
     for _ in range(_N_USAGE_PASSES):
@@ -254,6 +263,7 @@ class _ConstantSeparator:
         keep_shared_sums: bool,
     ) -> None:
         self.constants: dict[sp.Basic, sp.Symbol] = {}
+        """The symbol by which each constant is substituted."""
         self.found_usage = _Usage()
         """How the constants are used in this pass, as input for the next one."""
         self.__free_symbols = set(free_symbols)
@@ -377,6 +387,13 @@ class _ConstantSeparator:
     def __multiply(
         self, constant: sp.Expr, free: list[tuple[sp.Expr, sp.Expr]]
     ) -> sp.Expr:
+        """Multiply a constant by a sum of terms, given as pairs of a number and a term.
+
+        A single number is cached as part of the constant, but only if the constant is
+        multiplied by that same number everywhere. Otherwise, the constant would be
+        cached several times. For the same reason, signs and the imaginary unit are kept
+        outside the constant.
+        """
         if len(free) > 1:
             self.found_usage.numbers[constant].add(sp.S.One)
             factor = sp.Add(*(sp.Mul(number, term) for number, term in free))

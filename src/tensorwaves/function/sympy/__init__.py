@@ -546,12 +546,15 @@ def prepare_caching(
     `.ParametrizedFunction.parameters` change between iterations. Everything that does
     not depend on these free parameters can be cached as a constant `.DataSample`.
 
-    Each sum in the expression is written as :math:`\sum_j P_j K_j`, where the
-    :math:`K_j` do not depend on the free parameters, so that each :math:`K_j` can be
-    cached as a whole. The function returns a top expression in which the :math:`K_j`
-    are substituted by new symbols, and a `dict` with the sub-expressions that those
-    symbols represent. The symbols are named ``f0``, ``f1``, …, or ``f0_re`` and
-    ``f0_im`` for the real and imaginary part of a complex :math:`K_j`.
+    Sums are written as :math:`\sum_j P_j K_j`, where the :math:`K_j` do not depend on
+    the free parameters, so that each :math:`K_j` can be cached as a whole. Products of
+    several sums are not expanded. The function returns a top expression in which the
+    :math:`K_j` are substituted by new symbols, and a `dict` with the sub-expressions
+    that those symbols represent. The symbols are named ``f0``, ``f1``, …, or ``f0_re``
+    and ``f0_im`` for the real and imaginary part of a :math:`K_j` that contains the
+    imaginary unit. A :math:`K_j` that is a number or a single variable is not
+    substituted. The `dict` maps each variable that remains in the top expression to
+    itself.
 
     The top expression can be given to :func:`create_parametrized_function`, while the
     `dict` of sub-expressions can be given to a `.SympyDataTransformer.from_sympy`.
