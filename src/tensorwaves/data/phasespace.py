@@ -17,16 +17,20 @@ from ._data_sample import (
     merge_events,
     select_events,
 )
-from .rng import NumpyUniformRNG, TFUniformRealNumberGenerator
+from .rng import NumpyUniformRNG, TFUniformRealNumberGenerator, UniformRNG
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
     import tensorflow as tf
 
-_LOGGER = logging.getLogger(__name__)
+Backend = Literal["numpy", "tensorflow", "jax"]
+"""Computational backend used by the phase space generators."""
 
-_Backend = Literal["numpy", "tensorflow", "jax"]
+_LOGGER = logging.getLogger(__name__)
+_MAX_PHASESPACE_WEIGHT = 1.0
+"""Upper bound of the normalized weights that `phasespace` generates."""
+
 _BACKEND_EXTRAS: dict[str, tuple[str, str]] = {
     "numpy": ("numpy", ""),
     "tensorflow": ("tensorflow", "tf"),
@@ -37,12 +41,20 @@ _BACKEND_EXTRAS: dict[str, tuple[str, str]] = {
 class PhaseSpaceGenerator(DataGenerator):
     """Implements a phase space generator on top of `phasespace <https://phasespace.readthedocs.io>`_.
 
-    Args:
-        initial_state_mass: Mass of the decaying state.
-        final_state_masses: A mapping of final state IDs to the corresponding masses.
-        bunch_size: Size of a bunch that is generated during a hit-and-miss iteration.
-        backend: Computational backend that phasespace uses to generate the sample.
-            See `WeightedPhaseSpaceGenerator`.
+    :param initial_state_mass: Mass of the decaying state.
+    :param final_state_masses: Masses keyed by final-state ID.
+    :param bunch_size: Number of candidates generated per hit-and-miss iteration.
+    :param adaptive_max_weight: Perform the hit-and-miss step against an estimate of the
+        maximum weight instead of against the upper bound of the weights that
+        ``phasespace`` guarantees. This bound is much larger than the weights that
+        actually occur, especially for many final state particles, so the estimate
+        accepts far more events per bunch. The maximum is estimated from the generated
+        bunches with a margin of 5%. If a bunch contains a weight above the current
+        estimate, the estimate is raised and the sample is generated anew, like in
+        `.IntensityDistributionGenerator`. The generated distribution stays the same,
+        but the events differ from those that are generated without this option for the
+        same seed. See :doc:`/amplitude-analysis/phase-space`.
+    :param backend: Computational backend used by `WeightedPhaseSpaceGenerator`.
     """
 
     def __init__(
@@ -51,12 +63,14 @@ class PhaseSpaceGenerator(DataGenerator):
         final_state_masses: Mapping[int, float],
         bunch_size: int = 50_000,
         *,
-        backend: Literal["numpy", "tensorflow", "jax"] = "numpy",
+        adaptive_max_weight: bool = False,
+        backend: Backend = "numpy",
     ) -> None:
         self.__phsp_generator = WeightedPhaseSpaceGenerator(
             initial_state_mass, final_state_masses, backend=backend
         )
         self.__bunch_size = bunch_size
+        self.__adaptive_max_weight = adaptive_max_weight
         # https://github.com/ComPWA/tensorwaves/issues/395
         self.show_progress = True
 
@@ -66,7 +80,9 @@ class PhaseSpaceGenerator(DataGenerator):
         Returns:
             A `.DataSample` of **four-momenta** arrays of shape :math:`n \times 4`.
 
-        .. seealso:: :doc:`/usage/phase-space`
+        .. seealso::
+
+            :doc:`/amplitude-analysis/phase-space`
         """
         progress_bar = tqdm(
             total=size,
@@ -74,6 +90,7 @@ class PhaseSpaceGenerator(DataGenerator):
             disable=not self.show_progress or _LOGGER.level > logging.WARNING,
         )
         momentum_pool: DataSample = {}
+        max_weight = 0.0
         while get_number_of_events(momentum_pool) < size:
             phsp_momenta = self.__phsp_generator.generate(self.__bunch_size, rng)
             weights = phsp_momenta.get("weights")
@@ -84,7 +101,20 @@ class PhaseSpaceGenerator(DataGenerator):
                     ' "weights"'
                 )
                 raise ValueError(msg)
-            hit_and_miss_randoms = rng(self.__bunch_size)
+            if self.__adaptive_max_weight:
+                bunch_max = float(np.max(weights))
+                if bunch_max > max_weight:
+                    max_weight = min(1.05 * bunch_max, _MAX_PHASESPACE_WEIGHT)
+                    if get_number_of_events(momentum_pool) > 0:
+                        _LOGGER.info(
+                            f"Bunch maximum weight {bunch_max} exceeds the estimated"
+                            " maximum weight. Restarting generation!"
+                        )
+                        momentum_pool = {}
+                        progress_bar.update(n=-progress_bar.n)
+                hit_and_miss_randoms = rng(self.__bunch_size, max_value=max_weight)
+            else:
+                hit_and_miss_randoms = rng(self.__bunch_size)
             bunch = select_events(phsp_momenta, selector=weights > hit_and_miss_randoms)
             momentum_pool = merge_events(momentum_pool, bunch)
             progress_bar.update(n=get_number_of_events(bunch))
@@ -98,20 +128,18 @@ class PhaseSpaceGenerator(DataGenerator):
 class WeightedPhaseSpaceGenerator(DataGenerator):
     """Implements a phase space generator **with weights** on top of `phasespace <https://phasespace.readthedocs.io>`_.
 
-    The weights are provided in the returned `.DataSample` under the key
-    :code:`"weights"`.
+    The weights are provided in the returned `.DataSample` under the key ``"weights"``.
 
-    Args:
-        initial_state_mass: Mass of the decaying state.
-        final_state_masses: A mapping of final state IDs to the corresponding masses.
-        backend: Computational backend that phasespace uses to generate the sample.
-            The :code:`"tensorflow"` and :code:`"jax"` backends require the :code:`tf`
-            and :code:`jax` extras. The generated arrays are always `numpy` arrays. Any
-            `.RealNumberGenerator` can be used. If its stream cannot be used directly
-            by the backend, a seed is drawn from it, so the sample stays reproducible,
-            but differs from the sample of another backend.
+    :param initial_state_mass: Mass of the decaying state.
+    :param final_state_masses: Masses keyed by final-state ID.
+    :param backend: Computational backend used to generate the sample. The
+        ``tensorflow`` and ``jax`` backends require the ``tf`` and ``jax`` extras.
+        Generated arrays are always NumPy arrays. Any `.RealNumberGenerator` can be
+        used. A foreign stream supplies a seed, keeping samples reproducible.
 
-    .. seealso:: :doc:`/usage/phase-space`
+    .. seealso::
+
+        :doc:`/amplitude-analysis/phase-space`
     """
 
     def __init__(
@@ -119,7 +147,7 @@ class WeightedPhaseSpaceGenerator(DataGenerator):
         initial_state_mass: float,
         final_state_masses: Mapping[int, float],
         *,
-        backend: Literal["numpy", "tensorflow", "jax"] = "numpy",
+        backend: Backend = "numpy",
     ) -> None:
         if backend not in _BACKEND_EXTRAS:
             msg = f'Backend must be one of {sorted(_BACKEND_EXTRAS)}, got "{backend}"'
@@ -157,22 +185,24 @@ class WeightedPhaseSpaceGenerator(DataGenerator):
 
 
 class EvtGenPhaseSpaceGenerator(DataGenerator):
-    """Implements a phase space generator using EvtGen through :code:`pyevtgen`.
+    """Implements a phase space generator using EvtGen through ``pyevtgen``.
 
     Events are unweighted, so no hit-and-miss step is needed and the sample contains no
-    :code:`"weights"`. This generator works with any `.RealNumberGenerator`. The
-    :code:`rng` only provides a seed for the random engine of EvtGen, so samples are
-    reproducible but differ from those of other generators.
+    ``"weights"``. In contrast to `PhaseSpaceGenerator`, this generator has no
+    selectable backend. It works with any `.RealNumberGenerator`, which only provides a
+    seed for the random engine of EvtGen, so samples are reproducible but differ from
+    those of other generators.
 
     Generation becomes impractically slow beyond about nine final state particles, see
-    :code:`pyevtgen.phase_space()`.
+    ``pyevtgen.phase_space()``.
 
-    Args:
-        initial_state_mass: Mass of the decaying state.
-        final_state_masses: A mapping of final state IDs to the corresponding masses.
+    :param initial_state_mass: Mass of the decaying state.
+    :param final_state_masses: Masses keyed by final-state ID.
 
-    .. seealso:: :doc:`/usage/phase-space` and
-        :ref:`amplitude-analysis:2.1 Generate phase space sample`
+    .. seealso::
+
+        :ref:`amplitude-analysis:2.1 Generate phase space sample` and
+        :doc:`/amplitude-analysis/phase-space`
     """
 
     def __init__(
@@ -207,7 +237,7 @@ class EvtGenPhaseSpaceGenerator(DataGenerator):
         }
 
 
-def _activate_backend(backend: _Backend) -> None:
+def _activate_backend(backend: Backend) -> None:
     """Select the process-wide `phasespace` backend.
 
     The previous backend is deliberately not restored afterwards, because each switch
@@ -225,16 +255,12 @@ def _activate_backend(backend: _Backend) -> None:
 
 
 def _get_seed(
-    rng: RealNumberGenerator, backend: _Backend
+    rng: RealNumberGenerator, backend: Backend
 ) -> int | np.random.Generator | tf.random.Generator:
+    if isinstance(rng, UniformRNG):
+        rng = rng.implementation
     if backend == "numpy" and isinstance(rng, NumpyUniformRNG):
         return rng.generator
     if backend == "tensorflow" and isinstance(rng, TFUniformRealNumberGenerator):
         return rng.generator
     return int(rng(1, min_value=0, max_value=2**31 - 1)[0])
-
-
-TFPhaseSpaceGenerator = PhaseSpaceGenerator
-"""Alias of `PhaseSpaceGenerator` for backward compatibility."""
-TFWeightedPhaseSpaceGenerator = WeightedPhaseSpaceGenerator
-"""Alias of `WeightedPhaseSpaceGenerator` for backward compatibility."""

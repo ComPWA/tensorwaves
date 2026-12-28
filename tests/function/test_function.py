@@ -1,3 +1,4 @@
+import operator
 from textwrap import dedent
 
 import numpy as np
@@ -41,6 +42,10 @@ def describe_ParametrizedBackendFunction():
     def it_exposes_the_lambdified_function(function: ParametrizedBackendFunction):
         assert callable(function.function)
 
+    def it_exposes_the_computational_backend(function: ParametrizedBackendFunction):
+        assert function.backend == "numpy"
+        assert function.with_parameters({}).backend == "numpy"
+
     @pytest.mark.parametrize(
         ("test_data", "expected_results"),
         [
@@ -58,31 +63,62 @@ def describe_ParametrizedBackendFunction():
         results = function(test_data)
         np.testing.assert_array_almost_equal(results, expected_results, decimal=4)
 
-    def it_rejects_parameters_that_are_not_function_arguments():
-        initial_parameter_values = {"a": 1, "b": 1}
+    @pytest.mark.parametrize("backend", ["jax", "numba", "numpy", "tensorflow"])
+    def it_broadcasts_scalar_values_in_the_input(backend: str):
+        pytest.importorskip(backend)
+        a, x, y = sp.symbols("a x y")
+        function = create_parametrized_function(
+            a * x + y, parameters={a: 2.0}, backend=backend
+        )
+        output = function({"x": np.array([1.0, 2.0, 3.0]), "y": 1.0})
+        np.testing.assert_allclose(output, [3.0, 5.0, 7.0])
+
+    def it_evaluates_pure_calls_with_additional_parameters():
+        initial_parameter_values = {"a": 1.0, "b": 2.0}
         func = ParametrizedBackendFunction(
             lambda a, b, x: a * x + b,
             argument_order=("a", "b", "x"),
             parameters=initial_parameter_values,
         )
+        data: DataSample = {"x": np.array([0.0, 1.0, 2.0])}
+        np.testing.assert_array_equal(func(data), [2.0, 3.0, 4.0])
+        np.testing.assert_array_equal(func(data, {"a": -1.0}), [2.0, 1.0, 0.0])
         with pytest.raises(
             ValueError,
             match=r"^Parameters {'c'} do not exist in function arguments\.",
         ):
-            func.update_parameters({"a": 2, "c": 1})
+            func(data, {"a": 2.0, "c": 1.0})
         assert func.parameters == initial_parameter_values
+        np.testing.assert_array_equal(func(data), [2.0, 3.0, 4.0])
 
-    def it_updates_existing_parameters():
-        initial_parameter_values = {"a": 1, "b": 1}
+    def it_creates_a_new_function_with_updated_default_parameters():
+        initial_parameter_values = {"a": 1.0, "b": 2.0}
         func = ParametrizedBackendFunction(
             lambda a, b, x: a * x + b,
             argument_order=("a", "b", "x"),
             parameters=initial_parameter_values,
         )
-        new_parameter_values = {"a": 2, "b": 2}
-        func.update_parameters(new_parameter_values)
-        assert func.parameters == new_parameter_values
-        assert new_parameter_values != initial_parameter_values
+        new_func = func.with_parameters({"a": 2.0})
+        assert new_func is not func
+        assert new_func.parameters == {"a": 2.0, "b": 2.0}
+        assert new_func.function is func.function
+        assert func.backend is None
+        assert func.parameters == initial_parameter_values
+        data: DataSample = {"x": np.array([0.0, 1.0, 2.0])}
+        np.testing.assert_array_equal(new_func(data), [2.0, 4.0, 6.0])
+        with pytest.raises(
+            ValueError,
+            match=r"^Parameters {'c'} do not exist in function arguments\.",
+        ):
+            func.with_parameters({"c": 1.0})
+
+    def it_rejects_symbolic_parameter_names():
+        a, x = sp.symbols("a x")
+        function = create_parametrized_function(a * x, {a: 1.0}, backend="numpy")
+        with pytest.raises(TypeError, match=r"got a \(Symbol\)"):
+            function({"x": np.ones(3)}, {a: 2.0})
+        with pytest.raises(TypeError, match=r"got a \(Symbol\)"):
+            function.with_parameters({a: 2.0})
 
 
 def describe_PositionalArgumentFunction():
@@ -109,6 +145,14 @@ def describe_PositionalArgumentFunction():
         }
         output = function(data)
         assert pytest.approx(output) == [2, 0, 0, 4 + 9]
+
+    def it_broadcasts_scalar_values_in_the_input():
+        function = PositionalArgumentFunction(
+            function=operator.mul,
+            argument_order=("a", "x"),
+        )
+        output = function({"a": 2.0, "x": np.array([1.0, 2.0, 3.0])})
+        np.testing.assert_array_equal(output, [2.0, 4.0, 6.0])
 
     def it_accepts_a_function_with_variadic_arguments():
         function = PositionalArgumentFunction(

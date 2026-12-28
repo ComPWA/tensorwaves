@@ -43,12 +43,6 @@ conda install -c conda-forge ampform phasespace
 :::
 ::::
 
-The examples in this documentation generate phase space samples with [EvtGen](https://gitlab.cern.ch/evtgen/evtgen). To do the same, install [`pyevtgen`](https://github.com/redeboer/pyevtgen-test) with the `evtgen` extra and use {class}`.EvtGenPhaseSpaceGenerator`. This package is not yet on PyPI and is available from [its package index](https://redeboer.github.io/pyevtgen-test):
-
-```shell
-uv pip install "tensorwaves[evtgen]" --index https://redeboer.github.io/pyevtgen-test/simple
-```
-
 This installs the [latest release](https://github.com/ComPWA/tensorwaves/releases) that you can find on the [`stable`](https://github.com/ComPWA/tensorwaves/tree/stable) branch.
 
 Optional dependencies can be installed as follows:
@@ -60,6 +54,20 @@ pip install tensorwaves[all]  # all runtime dependencies
 ```
 
 The `phsp` and `pwa` extras generate phase space samples with NumPy and do not install TensorFlow. To generate them with TensorFlow or JAX, install the `tf` or `jax` extra as well and select it with the `backend` argument of {class}`.PhaseSpaceGenerator` or {class}`.WeightedPhaseSpaceGenerator`.
+
+The examples in this documentation generate phase space samples with [EvtGen](https://gitlab.cern.ch/evtgen/evtgen). To do the same, install [`pyevtgen`](https://github.com/redeboer/pyevtgen-test) with the `evtgen` extra and use {class}`.EvtGenPhaseSpaceGenerator`. This package is not yet on PyPI and is available from [its package index](https://redeboer.github.io/pyevtgen-test):
+
+```shell
+uv pip install "tensorwaves[evtgen]" --index https://redeboer.github.io/pyevtgen-test/simple
+```
+
+TensorFlow does not support Python 3.15 and higher yet, so on those versions the `tf` extra installs nothing and the TensorFlow backend is unavailable. Use NumPy, JAX, or Numba instead.
+
+<!-- cspell:ignore workqueue -->
+
+## Threading with Numba
+
+Numba functions evaluate events in parallel. If you call them from several Python threads at the same time, make sure that Numba uses a [thread-safe threading layer](https://numba.readthedocs.io/en/stable/user/threading-layer.html), such as `omp` or `tbb`. Numba falls back to `workqueue` if neither is available, and concurrent calls then terminate the Python process.
 
 ## Backend precision
 
@@ -76,9 +84,21 @@ tensorwaves.configure(
 
 The two options are independent and can be specified separately.
 
-Precision is a property of the backend, not of TensorWaves, so it applies from the moment it is set: arrays that were created earlier keep the dtype they were created with. A backend that has already been imported is reconfigured immediately, and one that has not is configured when TensorWaves first uses it. Calling `tensorwaves.configure()` right after your imports therefore covers both cases.
+Precision is a property of the backend, not of TensorWaves, so it applies from the moment it is set: arrays that were created earlier keep the dtype they were created with. A backend that has already been imported is reconfigured immediately, and one that has not is configured when TensorWaves first uses it. Calling {func}`tensorwaves.configure` right after your imports therefore covers both cases.
 
-TensorWaves also respects JAX's `JAX_ENABLE_X64` environment variable. An explicit call to `tensorwaves.configure()` takes precedence over it. Note that JAX itself only reads that variable when it is imported, whereas TensorWaves reads it when it first uses JAX. TensorFlow has no equivalent environment variable, so `tensorflow_precision` is the only way to select its precision.
+TensorWaves also respects JAX's `JAX_ENABLE_X64` environment variable. An explicit call to {func}`tensorwaves.configure` takes precedence over it. Note that JAX itself only reads that variable when it is imported, whereas TensorWaves reads it when it first uses JAX. TensorFlow has no equivalent environment variable, so `tensorflow_precision` is the only way to select its precision.
+
+Importing a backend does not apply this precision by itself. If you use a backend directly before TensorWaves does, call {func}`tensorwaves.initialize` first. Otherwise, JAX for instance creates 32-bit arrays by default:
+
+```python
+import jax.numpy as jnp
+import tensorwaves
+
+tensorwaves.initialize("jax")
+jnp.array([1.0]).dtype  # float64
+```
+
+The first initialization, whether explicit or automatic, overrides a precision set through the backend itself, such as with `jax.config.update("jax_enable_x64", False)`. Use {func}`tensorwaves.configure` instead.
 
 :::::{container} full-width
 

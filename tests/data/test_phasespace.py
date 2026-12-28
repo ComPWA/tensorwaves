@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from pprint import pprint
 from typing import TYPE_CHECKING
 
@@ -9,11 +10,11 @@ import pytest
 from tensorwaves.data import (
     EvtGenPhaseSpaceGenerator,
     IntensityDistributionGenerator,
+    JAXUniformRNG,
     NumpyUniformRNG,
     PhaseSpaceGenerator,
-    TFPhaseSpaceGenerator,
     TFUniformRealNumberGenerator,
-    TFWeightedPhaseSpaceGenerator,
+    UniformRNG,
     WeightedPhaseSpaceGenerator,
 )
 from tensorwaves.interface import DataSample, Function
@@ -108,6 +109,7 @@ def describe_PhaseSpaceGenerator():
             ),
         ],
     )
+    @pytest.mark.tensorflow
     def it_generates_deterministic_four_momenta(
         initial_state: str,
         final_state: Sequence[str],
@@ -144,8 +146,110 @@ def describe_PhaseSpaceGenerator():
         phsp_momenta = phsp_generator.generate(0, rng)
         assert len(phsp_momenta) == 0
 
+    @pytest.mark.tensorflow
+    def describe_adaptive_max_weight():
+        masses = dict.fromkeys(range(4), 0.1396)
+
+        @pytest.mark.parametrize("backend", ["numpy", "tensorflow", "jax"])
+        def it_conserves_four_momentum_and_masses(backend):
+            generator = PhaseSpaceGenerator(
+                initial_state_mass=3.0,
+                final_state_masses=masses,
+                adaptive_max_weight=True,
+                backend=backend,
+            )
+            phsp = generator.generate(1_000, TFUniformRealNumberGenerator(seed=0))
+            assert set(phsp) == {"p0", "p1", "p2", "p3"}
+            total = sum(phsp.values())
+            assert pytest.approx(total) == np.broadcast_to([3.0, 0, 0, 0], (1_000, 4))
+            for momenta in phsp.values():
+                assert momenta.shape == (1_000, 4)
+                mass_squared = momenta[:, 0] ** 2 - np.sum(momenta[:, 1:] ** 2, axis=1)
+                assert pytest.approx(mass_squared, abs=1e-6) == np.full(
+                    1_000, 0.1396**2
+                )
+
+        def it_is_reproducible():
+            generator = PhaseSpaceGenerator(
+                initial_state_mass=3.0,
+                final_state_masses=masses,
+                adaptive_max_weight=True,
+            )
+            sample1 = generator.generate(100, TFUniformRealNumberGenerator(seed=0))
+            sample2 = generator.generate(100, TFUniformRealNumberGenerator(seed=0))
+            for key, momenta in sample1.items():
+                assert pytest.approx(momenta) == sample2[key]
+
+        def it_needs_fewer_bunches(monkeypatch: pytest.MonkeyPatch):
+            n_calls = []
+            original_generate = WeightedPhaseSpaceGenerator.generate
+
+            def counted_generate(self, size, rng):
+                n_calls[-1] += 1
+                return original_generate(self, size, rng)
+
+            monkeypatch.setattr(
+                WeightedPhaseSpaceGenerator, "generate", counted_generate
+            )
+            five_pions = dict.fromkeys(range(5), 0.1396)
+            for adaptive_max_weight in [False, True]:
+                n_calls.append(0)
+                generator = PhaseSpaceGenerator(
+                    initial_state_mass=3.0,
+                    final_state_masses=five_pions,
+                    bunch_size=10_000,
+                    adaptive_max_weight=adaptive_max_weight,
+                )
+                generator.show_progress = False
+                generator.generate(1_000, TFUniformRealNumberGenerator(seed=0))
+            default_calls, adaptive_calls = n_calls
+            assert 5 * adaptive_calls < default_calls
+
+        @pytest.mark.parametrize("bunch_size", [500, 50_000])
+        def it_reproduces_the_default_distribution(bunch_size: int):
+            size = 100_000
+            samples = []
+            for adaptive_max_weight in [False, True]:
+                generator = PhaseSpaceGenerator(
+                    initial_state_mass=3.0,
+                    final_state_masses=masses,
+                    bunch_size=bunch_size,
+                    adaptive_max_weight=adaptive_max_weight,
+                )
+                generator.show_progress = False
+                rng = TFUniformRealNumberGenerator(seed=int(adaptive_max_weight))
+                samples.append(generator.generate(size, rng))
+            for i, j in [(0, 1), (0, 2), (1, 3), (2, 3)]:
+                histograms = []
+                for sample in samples:
+                    p = sample[f"p{i}"] + sample[f"p{j}"]
+                    mass = np.sqrt(p[:, 0] ** 2 - np.sum(p[:, 1:] ** 2, axis=1))
+                    histograms.append(np.histogram(mass, bins=40, range=(0.2, 2.8))[0])
+                default, adaptive = histograms
+                mask = default + adaptive > 50
+                chi2 = np.sum(
+                    (default - adaptive)[mask] ** 2 / (default + adaptive)[mask]
+                )
+                assert chi2 / np.count_nonzero(mask) < 1.5
+
+        def it_restarts_when_a_bunch_exceeds_the_estimate(
+            caplog: pytest.LogCaptureFixture,
+        ):
+            generator = PhaseSpaceGenerator(
+                initial_state_mass=3.0,
+                final_state_masses=masses,
+                bunch_size=1,
+                adaptive_max_weight=True,
+            )
+            generator.show_progress = False
+            with caplog.at_level(logging.INFO, logger="tensorwaves.data.phasespace"):
+                sample = generator.generate(50, TFUniformRealNumberGenerator(seed=0))
+            assert len(sample["p0"]) == 50
+            assert "Restarting generation" in caplog.text
+
 
 def describe_WeightedPhaseSpaceGenerator():
+    @pytest.mark.tensorflow
     def it_generates_deterministic_four_momenta_and_weights(pdg: ParticleCollection):
         sample_size = 5
         initial_state_name = "J/psi(1S)"
@@ -250,23 +354,25 @@ def describe_EvtGenPhaseSpaceGenerator():
 
     @pytest.mark.usefixtures("_pyevtgen")
     @pytest.mark.parametrize("backend", ["numpy", "tensorflow", "jax"])
-    def it_matches_the_phasespace_generator(backend):
+    def it_matches_phase_space_generator(backend):
         masses = {0: 0.135, 1: 0.14, 2: 0.14}
         size = 100_000
         evtgen = EvtGenPhaseSpaceGenerator(3.097, masses)
-        phsp_generator = PhaseSpaceGenerator(
+        phasespace_generator = PhaseSpaceGenerator(
             3.097, masses, bunch_size=size, backend=backend
         )
-        phsp_generator.show_progress = False
+        phasespace_generator.show_progress = False
         evtgen_phsp = evtgen.generate(size, NumpyUniformRNG(seed=0))
-        phsp = phsp_generator.generate(size, NumpyUniformRNG(seed=0))
+        phasespace_phsp = phasespace_generator.generate(size, NumpyUniformRNG(seed=0))
         bins = np.linspace(0, 1.6, num=21)
         for key in masses:
             evtgen_hist, _ = np.histogram(evtgen_phsp[f"p{key}"][:, 0], bins=bins)
-            phsp_hist, _ = np.histogram(phsp[f"p{key}"][:, 0], bins=bins)
-            mask = evtgen_hist + phsp_hist > 50
-            difference = (evtgen_hist - phsp_hist)[mask]
-            chi2 = np.sum(difference**2 / (evtgen_hist + phsp_hist)[mask])
+            phasespace_hist, _ = np.histogram(
+                phasespace_phsp[f"p{key}"][:, 0], bins=bins
+            )
+            mask = evtgen_hist + phasespace_hist > 50
+            difference = (evtgen_hist - phasespace_hist)[mask]
+            chi2 = np.sum(difference**2 / (evtgen_hist + phasespace_hist)[mask])
             assert chi2 / np.count_nonzero(mask) < 2
 
     @pytest.mark.usefixtures("_pyevtgen")
@@ -282,20 +388,20 @@ def describe_EvtGenPhaseSpaceGenerator():
         assert sample["p0"].shape == (50, 4)
 
 
-def it_keeps_aliases_with_tf_prefix():
-    assert TFPhaseSpaceGenerator is PhaseSpaceGenerator
-    assert TFWeightedPhaseSpaceGenerator is WeightedPhaseSpaceGenerator
-
-
 def describe_backend():
     masses = {0: 0.135, 1: 0.135, 2: 0.135}
 
     @pytest.mark.parametrize("backend", ["numpy", "tensorflow", "jax"])
     @pytest.mark.parametrize(
-        "rng_type", [NumpyUniformRNG, TFUniformRealNumberGenerator]
+        "rng_type", [NumpyUniformRNG, TFUniformRealNumberGenerator, JAXUniformRNG]
     )
     def it_returns_reproducible_numpy_arrays(backend, rng_type):
-        generator = PhaseSpaceGenerator(3.0, masses, backend=backend)
+        generator = PhaseSpaceGenerator(
+            initial_state_mass=3.0,
+            final_state_masses=masses,
+            backend=backend,
+        )
+        generator.show_progress = False
         sample1 = generator.generate(10, rng_type(seed=0))
         sample2 = generator.generate(10, rng_type(seed=0))
         assert set(sample1) == {"p0", "p1", "p2"}
@@ -306,12 +412,28 @@ def describe_backend():
         total_energy = sum(p[:, 0] for p in sample1.values())
         assert pytest.approx(total_energy) == np.full(10, 3.0)
 
+    @pytest.mark.parametrize("backend", ["numpy", "tensorflow", "jax"])
+    def it_generates_the_same_sample_with_a_uniform_rng_for_the_backend(backend):
+        generator = PhaseSpaceGenerator(
+            initial_state_mass=3.0,
+            final_state_masses=masses,
+            backend=backend,
+        )
+        generator.show_progress = False
+        rng = UniformRNG(seed=0, backend=backend)
+        reference_rng = type(rng.implementation)(seed=0)
+        sample = generator.generate(10, rng)
+        reference = generator.generate(10, reference_rng)
+        for key, momenta in sample.items():
+            np.testing.assert_array_equal(momenta, reference[key])
+
     def it_uses_numpy_by_default():
         import phasespace
 
         WeightedPhaseSpaceGenerator(3.0, masses)
         assert phasespace.get_backend().name == "NUMPY"
 
+    @pytest.mark.tensorflow
     def it_advances_the_stream_of_an_rng_with_a_foreign_backend():
         generator = WeightedPhaseSpaceGenerator(3.0, masses)
         rng = TFUniformRealNumberGenerator(seed=0)
@@ -322,4 +444,8 @@ def describe_backend():
 
     def it_rejects_unknown_backends():
         with pytest.raises(ValueError, match="Backend must be one of"):
-            WeightedPhaseSpaceGenerator(3.0, masses, backend="torch")  # ty:ignore[invalid-argument-type]
+            WeightedPhaseSpaceGenerator(
+                initial_state_mass=3.0,
+                final_state_masses=masses,
+                backend="torch",  # ty:ignore[invalid-argument-type]
+            )

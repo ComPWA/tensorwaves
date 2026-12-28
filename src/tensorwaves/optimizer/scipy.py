@@ -1,14 +1,22 @@
-# cspell:ignore BFGS disp nfev
+# cspell:ignore BFGS disp krylov nfev
 """Adapter to the `scipy.optimize` package."""
 
 from __future__ import annotations
 
 import logging
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
+
+import numpy as np
 
 from tensorwaves.function._backend import raise_missing_module_error
-from tensorwaves.interface import Estimator, FitResult, Optimizer, ParameterValue
+from tensorwaves.interface import (
+    Estimator,
+    FitResult,
+    FloatArray,
+    Optimizer,
+    ParameterValue,
+)
 from tensorwaves.optimizer.parameter import ParameterFlattener
 
 from .callbacks import Callback, _create_log
@@ -17,6 +25,15 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
 _LOGGER = logging.getLogger(__name__)
+_HESSIAN_METHODS = frozenset({
+    "dogleg",
+    "newton-cg",
+    "trust-constr",
+    "trust-exact",
+    "trust-krylov",
+    "trust-ncg",
+})
+"""Lower-case names of the methods of `scipy.optimize.minimize` that use a Hessian."""
 
 
 class ScipyMinimizer(Optimizer):
@@ -24,18 +41,52 @@ class ScipyMinimizer(Optimizer):
 
     Implements the `~.interface.Optimizer` interface.
 
-    .. seealso:: :ref:`usage/basics:Scipy`
+    :param method: Name of the method of :func:`scipy.optimize.minimize`.
+    :param callback: Optionally insert behavior through :mod:`.callbacks` into the
+        :meth:`optimize` method.
+    :param derivatives: Derivatives of the estimator to use in :meth:`optimize`. By
+        default, SciPy estimates them numerically from estimator values if the
+        ``method`` needs them. Use ``"gradient"`` for :meth:`.Estimator.gradient`, or
+        ``"hessian"`` for both :meth:`.Estimator.gradient` and
+        :meth:`.Estimator.hessian`. Only the methods ``"Newton-CG"``, ``"dogleg"``,
+        ``"trust-constr"``, ``"trust-exact"``, ``"trust-krylov"``, and ``"trust-ncg"``
+        use a Hessian. Of these, ``"dogleg"`` stops with an invalid result if the
+        Hessian is not positive definite.
+    :param scipy_options: Options of the ``method``.
+
+    .. seealso::
+
+        :ref:`usage/basics:Scipy`
     """
 
     def __init__(
         self,
         method: str = "BFGS",
         callback: Callback | None = None,
-        use_analytic_gradient: bool = False,
+        derivatives: Literal["numerical", "gradient", "hessian"] = "numerical",
         **scipy_options: dict[Any, Any],
     ) -> None:
+        if "use_analytic_gradient" in scipy_options:
+            msg = (
+                "use_analytic_gradient has been replaced by derivatives. Use"
+                " derivatives='gradient' instead of use_analytic_gradient=True"
+            )
+            raise TypeError(msg)
+        if derivatives not in {"numerical", "gradient", "hessian"}:
+            msg = (
+                "derivatives must be 'numerical', 'gradient', or 'hessian', got"
+                f" {derivatives!r}"
+            )
+            raise ValueError(msg)
+        if derivatives == "hessian" and method.lower() not in _HESSIAN_METHODS:
+            msg = (
+                f"Method {method} does not use a Hessian. Methods that do are"
+                f" {', '.join(sorted(_HESSIAN_METHODS))}"
+            )
+            raise ValueError(msg)
         self.__callback = callback
-        self.__use_gradient = use_analytic_gradient
+        self.__use_gradient = derivatives != "numerical"
+        self.__use_hessian = derivatives == "hessian"
         self.__method = method
         self.__minimize_options = scipy_options
 
@@ -91,7 +142,7 @@ class ScipyMinimizer(Optimizer):
                     logs=_create_log(
                         optimizer=type(self),
                         estimator_type=type(estimator),
-                        estimator_value=estimator(parameters),
+                        estimator_value=estimator_value,
                         function_call=n_function_calls,
                         parameters=parameters,
                     ),
@@ -102,9 +153,15 @@ class ScipyMinimizer(Optimizer):
             update_parameters(pars)
             parameters = parameter_handler.unflatten(flattened_parameters)
             grad = estimator.gradient(parameters)
-            return list(parameter_handler.flatten(grad).values())
+            return parameter_handler.flatten_gradient(grad)
 
-        def wrapped_callback(pars: Iterable[float]) -> None:
+        def wrapped_hessian(pars: list) -> FloatArray:
+            update_parameters(pars)
+            parameters = parameter_handler.unflatten(flattened_parameters)
+            hessian = estimator.hessian({**initial_parameters, **parameters})
+            return np.asarray(hessian)
+
+        def wrapped_callback(pars: Iterable[float], _state: Any = None) -> None:
             nonlocal iterations
             iterations += 1
             if self.__callback is not None:
@@ -113,7 +170,7 @@ class ScipyMinimizer(Optimizer):
                     logs=_create_log(
                         optimizer=type(self),
                         estimator_type=type(estimator),
-                        estimator_value=float(estimator_value),
+                        estimator_value=estimator_value,
                         function_call=n_function_calls,
                         parameters=create_parameter_dict(pars),
                     ),
@@ -125,6 +182,7 @@ class ScipyMinimizer(Optimizer):
             list(flattened_parameters.values()),
             method=self.__method,
             jac=wrapped_gradient if self.__use_gradient else None,
+            hess=wrapped_hessian if self.__use_hessian else None,
             options=self.__minimize_options,
             callback=wrapped_callback,
         )

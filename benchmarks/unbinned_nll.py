@@ -9,14 +9,16 @@ import numba
 import numpy as np
 import pytest
 import tensorflow as tf
-import tensorflow.experimental.numpy as tnp  # ty: ignore[unresolved-import]
+import tensorflow.experimental.numpy as tnp  # ty: ignore[import-not-found]
 
 from tensorwaves import configure
-from tensorwaves.estimator import UnbinnedNLL
+from tensorwaves.estimator import EstimatorBackend, UnbinnedNLL
 from tensorwaves.function import ParametrizedBackendFunction
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    from tensorwaves.interface import Array, DataSample
 
     def prange(stop: int) -> range: ...
 
@@ -190,7 +192,7 @@ def intensities() -> tuple[np.ndarray, np.ndarray]:
 
 
 @pytest.fixture(scope="module")
-def estimator_samples() -> tuple[dict[str, np.ndarray], dict[str, np.ndarray]]:
+def estimator_samples() -> tuple[DataSample, DataSample]:
     rng = np.random.default_rng(seed=0)
     data = {"x": rng.uniform(low=-2.0, high=2.0, size=1_000_000)}
     phsp = {"x": rng.uniform(low=-2.0, high=2.0, size=1_000_000)}
@@ -218,7 +220,7 @@ def tensorflow_intensities(
 
 @pytest.fixture(scope="module")
 def jax_estimator_samples(
-    estimator_samples: tuple[dict[str, np.ndarray], dict[str, np.ndarray]],
+    estimator_samples: tuple[DataSample, DataSample],
 ) -> tuple[dict[str, jax.Array], dict[str, jax.Array]]:
     configure(jax_precision="float64")
     data, phsp = estimator_samples
@@ -230,7 +232,7 @@ def jax_estimator_samples(
 
 @pytest.fixture(scope="module")
 def tensorflow_estimator_samples(
-    estimator_samples: tuple[dict[str, np.ndarray], dict[str, np.ndarray]],
+    estimator_samples: tuple[DataSample, DataSample],
 ) -> tuple[dict[str, tf.Tensor], dict[str, tf.Tensor]]:
     data, phsp = estimator_samples
     return {"x": tnp.asarray(data["x"])}, {"x": tnp.asarray(phsp["x"])}
@@ -251,7 +253,7 @@ def _benchmark_numpy_implementation(
 
 
 def _create_estimator(
-    backend: str,
+    backend: EstimatorBackend,
     data: dict,
     phsp: dict,
 ) -> UnbinnedNLL:
@@ -264,8 +266,8 @@ def _create_estimator(
 
 
 def _compute_estimator_reference(
-    data: dict[str, np.ndarray],
-    phsp: dict[str, np.ndarray],
+    data: DataSample,
+    phsp: DataSample,
     center: float,
 ) -> float:
     data_intensities = _numpy_intensity(data["x"], center)
@@ -274,16 +276,16 @@ def _compute_estimator_reference(
 
 
 def _benchmark_estimator_numpy(
-    benchmark: Callable[[Callable[[], float]], float],
-    backend: str,
-    data: dict[str, np.ndarray],
-    phsp: dict[str, np.ndarray],
+    benchmark: Callable[[Callable[[], float | Array]], float | Array],
+    backend: EstimatorBackend,
+    data: DataSample,
+    phsp: DataSample,
     parameters: dict[str, float],
-) -> float:
+) -> float | Array:
     estimator = _create_estimator(backend, data, phsp)
     estimator(parameters)
 
-    def run() -> float:
+    def run() -> float | Array:
         return estimator(parameters)
 
     return benchmark(run)
@@ -296,10 +298,10 @@ def _benchmark_estimator_jax(
     parameters: dict[str, float],
 ) -> jax.Array:
     estimator = _create_estimator("jax", data, phsp)
-    estimator(parameters).block_until_ready()  # ty: ignore[unresolved-attribute]
+    estimator(parameters).block_until_ready()  # ty: ignore[missing-attribute]
 
     def run() -> jax.Array:
-        return estimator(parameters).block_until_ready()  # ty: ignore[unresolved-attribute]
+        return estimator(parameters).block_until_ready()  # ty: ignore[missing-attribute]
 
     return benchmark(run)
 
@@ -311,10 +313,10 @@ def _benchmark_estimator_tensorflow(
     parameters: dict[str, float],
 ) -> np.ndarray:
     estimator = _create_estimator("tensorflow", data, phsp)
-    estimator(parameters).numpy()  # ty: ignore[unresolved-attribute]
+    estimator(parameters).numpy()  # ty: ignore[missing-attribute]
 
     def run() -> np.ndarray:
-        return estimator(parameters).numpy()  # ty: ignore[unresolved-attribute]
+        return estimator(parameters).numpy()  # ty: ignore[missing-attribute]
 
     return benchmark(run)
 
@@ -409,8 +411,8 @@ def test_unbinned_nll_normalization_formula(
 @pytest.mark.parametrize("backend", ["numpy", "numba", "jax", "tensorflow"])
 def test_unbinned_nll_estimator(
     benchmark,
-    backend: str,
-    estimator_samples: tuple[dict[str, np.ndarray], dict[str, np.ndarray]],
+    backend: EstimatorBackend,
+    estimator_samples: tuple[DataSample, DataSample],
     request: pytest.FixtureRequest,
 ) -> None:
     data, phsp = estimator_samples

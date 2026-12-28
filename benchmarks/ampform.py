@@ -22,10 +22,12 @@ if TYPE_CHECKING:
 
     from ampform.helicity import HelicityModel
 
+    from tensorwaves.estimator import EstimatorBackend
     from tensorwaves.function import ParametrizedBackendFunction
     from tensorwaves.interface import (
         DataSample,
         FitResult,
+        FloatArray,
         Function,
         ParameterValue,
         ParametrizedFunction,
@@ -72,7 +74,7 @@ def create_function(
 
 def generate_data(
     model: HelicityModel,
-    function: Function[DataSample, np.ndarray],
+    function: Function[DataSample, FloatArray],
     data_sample_size: int,
     phsp_sample_size: int,
     backend: str,
@@ -111,9 +113,9 @@ def generate_data(
 def fit(
     data: DataSample,
     phsp: DataSample,
-    function: ParametrizedFunction[DataSample, np.ndarray],
+    function: ParametrizedFunction[DataSample, FloatArray],
     initial_parameters: Mapping[str, ParameterValue],
-    backend: str,
+    backend: EstimatorBackend,
 ) -> FitResult:
     estimator = tw.estimator.UnbinnedNLL(
         function,
@@ -123,6 +125,17 @@ def fit(
     )
     optimizer = tw.optimizer.Minuit2()
     return optimizer.optimize(estimator, initial_parameters)
+
+
+@pytest.fixture(scope="session")
+def model() -> HelicityModel:
+    return formulate_amplitude_model(
+        formalism="canonical-helicity",
+        initial_state=("J/psi(1S)", [-1, +1]),
+        final_state=["gamma", "pi0", "pi0"],
+        intermediate_states=["f(0)(500)", "f(0)(980)"],
+        interaction_types=["EM", "strong"],
+    )
 
 
 class TestJPsiToGammaPiPi:
@@ -150,18 +163,8 @@ class TestJPsiToGammaPiPi:
         ],
     }
 
-    @pytest.fixture(scope="session")
-    def model(self) -> HelicityModel:
-        return formulate_amplitude_model(
-            formalism="canonical-helicity",
-            initial_state=("J/psi(1S)", [-1, +1]),
-            final_state=["gamma", "pi0", "pi0"],
-            intermediate_states=["f(0)(500)", "f(0)(980)"],
-            interaction_types=["EM", "strong"],
-        )
-
     @pytest.mark.benchmark(group="data", min_rounds=1)
-    @pytest.mark.parametrize("backend", ["jax", "numpy", "tf"])
+    @pytest.mark.parametrize("backend", ["jax", "numpy", "tensorflow"])
     @pytest.mark.parametrize("size", [10_000])
     def test_data(self, backend, benchmark, model, size):
         n_data = size
@@ -179,7 +182,7 @@ class TestJPsiToGammaPiPi:
             assert pytest.approx(data[i][:sample_size]) == expected
 
     @pytest.mark.benchmark(group="fit", min_rounds=1)
-    @pytest.mark.parametrize("backend", ["jax"])
+    @pytest.mark.parametrize("backend", ["jax", "numba", "tensorflow"])
     @pytest.mark.parametrize("size", [10_000])
     def test_fit(self, backend, benchmark, model, size):
         n_data = size

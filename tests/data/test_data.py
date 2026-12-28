@@ -17,6 +17,7 @@ from tensorwaves.data import (
 )
 from tensorwaves.function.sympy import create_function
 from tensorwaves.interface import (
+    Array,
     DataGenerator,
     DataSample,
     Function,
@@ -27,8 +28,8 @@ if TYPE_CHECKING:
     from _pytest.capture import CaptureFixture
 
 
-class FlatDistribution(Function[DataSample, np.ndarray]):
-    def __call__(self, data: DataSample) -> np.ndarray:
+class FlatDistribution(Function[DataSample, Array]):
+    def __call__(self, data: DataSample) -> Array:
         some_key = next(iter(data))
         sample_size = len(data[some_key])
         return np.ones(sample_size)
@@ -75,6 +76,7 @@ def describe_IntensityDistributionGenerator():
         assert len(x_data[x_data >= 0]) == size
         assert pytest.approx(len(x_data[x_data >= 0.5]) / size, abs=0.01) == 0.5
 
+    @pytest.mark.tensorflow
     def it_reproduces_the_phase_space_for_a_flat_intensity():
         sample_size = 5
         initial_state_mass = 3.0
@@ -100,7 +102,7 @@ def describe_IntensityDistributionGenerator():
 def describe_generate_without_progress_bar():
     class SilentGenerator(DataGenerator):
         def generate(self, size: int, rng: RealNumberGenerator) -> DataSample:
-            return {"x": 1}  # ty:ignore[invalid-return-type]
+            return {"x": 1}  # ty:ignore[invalid-explicit-return]
 
     class GeneratorWithProgressBar(DataGenerator):
         def __init__(self, show_progress: bool) -> None:
@@ -113,7 +115,7 @@ def describe_generate_without_progress_bar():
             for _ in range(5):
                 progress_bar.update()
             finalize_progress_bar(progress_bar)
-            return {"x": 1}  # ty:ignore[invalid-return-type]
+            return {"x": 1}  # ty:ignore[invalid-explicit-return]
 
     def it_hides_a_progress_bar_that_would_otherwise_be_shown(
         capsys: CaptureFixture,

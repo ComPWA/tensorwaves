@@ -11,6 +11,7 @@ from tensorwaves.interface import (
     DataGenerator,
     DataSample,
     DataTransformer,
+    FloatArray,
     Function,
     RealNumberGenerator,
 )
@@ -21,15 +22,15 @@ from ._data_sample import (
     merge_events,
     select_events,
 )
-from .phasespace import (
-    EvtGenPhaseSpaceGenerator,  # ruff:ignore[unused-import]
-    PhaseSpaceGenerator,  # ruff:ignore[unused-import]
-    TFPhaseSpaceGenerator,  # ruff:ignore[unused-import]
-    TFWeightedPhaseSpaceGenerator,  # ruff:ignore[unused-import]
-    WeightedPhaseSpaceGenerator,  # ruff:ignore[unused-import]
-)
-from .rng import NumpyUniformRNG, TFUniformRealNumberGenerator  # ruff:ignore[unused-import]
-from .transform import IdentityTransformer, SympyDataTransformer  # ruff:ignore[unused-import]
+from .phasespace import EvtGenPhaseSpaceGenerator as EvtGenPhaseSpaceGenerator
+from .phasespace import PhaseSpaceGenerator as PhaseSpaceGenerator
+from .phasespace import WeightedPhaseSpaceGenerator as WeightedPhaseSpaceGenerator
+from .rng import JAXUniformRNG as JAXUniformRNG
+from .rng import NumpyUniformRNG as NumpyUniformRNG
+from .rng import TFUniformRealNumberGenerator as TFUniformRealNumberGenerator
+from .rng import UniformRNG as UniformRNG
+from .transform import IdentityTransformer as IdentityTransformer
+from .transform import SympyDataTransformer as SympyDataTransformer
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -58,13 +59,16 @@ class IntensityDistributionGenerator(DataGenerator):
 
     Args:
         domain_generator: A `.DataGenerator` that can be used to generate a
-            **domain** `.DataSample` over which to evaluate the :code:`function`.
+            **domain** `.DataSample` over which to evaluate the ``function``.
+
         function: An **intensity** `.Function` with which the output
             distribution `.DataSample` is generated using a :ref:`hit-and-miss strategy
             <usage/basics:Hit & miss>`.
+
         domain_transformer: Optional `.DataTransformer` that can convert a generated
-            **domain** `.DataSample` to a `.DataSample` that the :code:`function` can
-            take as input.
+            **domain** `.DataSample` to a `.DataSample` that the ``function`` can take
+            as input.
+
         bunch_size: Size of a bunch that is generated during a hit-and-miss
             iteration.
     """
@@ -72,7 +76,7 @@ class IntensityDistributionGenerator(DataGenerator):
     def __init__(
         self,
         domain_generator: DataGenerator,
-        function: Function[DataSample, np.ndarray],
+        function: Function[DataSample, FloatArray],
         domain_transformer: DataTransformer | None = None,
         bunch_size: int = 50_000,
     ) -> None:
@@ -120,7 +124,7 @@ class IntensityDistributionGenerator(DataGenerator):
         )
         transformed_domain = self.__domain_transformer(domain)
         computed_intensities = self.__function(transformed_domain)
-        max_intensity: float = np.max(computed_intensities)
+        max_intensity = float(np.max(computed_intensities))
         random_intensities = rng(size=self.__bunch_size, max_value=max_intensity)
         weights = domain.get("weights", 1)
         hit_and_miss_sample = select_events(
@@ -136,8 +140,8 @@ def _generate_without_progress_bar(
     # https://github.com/ComPWA/tensorwaves/issues/395
     show_progress = getattr(domain_generator, "show_progress", None)
     if show_progress is not None:
-        domain_generator.show_progress = False  # ty:ignore[unresolved-attribute]
+        domain_generator.show_progress = False  # ty:ignore[missing-attribute]
     domain = domain_generator.generate(bunch_size, rng)
     if show_progress is not None:
-        domain_generator.show_progress = show_progress  # ty:ignore[unresolved-attribute]
+        domain_generator.show_progress = show_progress  # ty:ignore[missing-attribute]
     return domain

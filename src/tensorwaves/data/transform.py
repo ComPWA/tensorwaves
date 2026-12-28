@@ -7,15 +7,18 @@ from typing import TYPE_CHECKING
 from attrs import field, frozen
 
 from tensorwaves.function import PositionalArgumentFunction
-from tensorwaves.function.sympy import _get_free_symbols, _lambdify_normal_or_fast
-from tensorwaves.interface import DataSample, DataTransformer, Function
+from tensorwaves.function.sympy import (
+    _get_free_symbols,
+    _lambdify_normal_or_fast,
+    _substitute_matrix_elements,
+)
+from tensorwaves.interface import Array, DataSample, DataTransformer, Function
 
 from ._attrs import to_tuple
 
 if TYPE_CHECKING:  # pragma: no cover
     from collections.abc import Mapping
 
-    import numpy as np
     import sympy as sp
 
 
@@ -23,16 +26,15 @@ if TYPE_CHECKING:  # pragma: no cover
 class ChainedDataTransformer(DataTransformer):
     """Combine multiple `.DataTransformer` classes into one.
 
-    Args:
-        transformer: Ordered list of transformers that you want to chain.
-        extend: Set to `True` in order to keep keys of each output `.DataSample` and
-            collect them into the final, chained `.DataSample`.
+    :param transformer: Ordered list of transformers that you want to chain.
+    :param extend: Set to `True` in order to keep keys of each output `.DataSample` and
+        collect them into the final, chained `.DataSample`.
     """
 
     transformers: tuple[DataTransformer, ...] = field(converter=to_tuple)
     extend: bool = True
 
-    def __call__(self, data: DataSample) -> DataSample:
+    def __call__(self, data: DataSample, /) -> DataSample:
         new_data = dict(data)
         weights = new_data.get("weights")
         for transformer in self.transformers:
@@ -48,16 +50,14 @@ class ChainedDataTransformer(DataTransformer):
 class IdentityTransformer(DataTransformer):
     """`.DataTransformer` that leaves a `.DataSample` intact."""
 
-    def __call__(self, data: DataSample) -> DataSample:
+    def __call__(self, data: DataSample, /) -> DataSample:
         return data
 
 
 class SympyDataTransformer(DataTransformer):
     """Implementation of a `.DataTransformer`."""
 
-    def __init__(
-        self, functions: Mapping[str, Function[DataSample, np.ndarray]]
-    ) -> None:
+    def __init__(self, functions: Mapping[str, Function[DataSample, Array]]) -> None:
         if any(not isinstance(f, Function) for f in functions.values()):
             msg = (
                 f"Not all values in the mapping are an instance of {Function.__name__}"
@@ -66,11 +66,11 @@ class SympyDataTransformer(DataTransformer):
         self.__functions = dict(functions)
 
     @property
-    def functions(self) -> dict[str, Function[DataSample, np.ndarray]]:
+    def functions(self) -> dict[str, Function[DataSample, Array]]:
         """Read-only access to the internal mapping of functions."""
         return dict(self.__functions)
 
-    def __call__(self, data: DataSample) -> DataSample:
+    def __call__(self, data: DataSample, /) -> DataSample:
         """Transform one `.DataSample` into another `.DataSample`."""
         return {key: function(data) for key, function in self.__functions.items()}
 
@@ -85,7 +85,8 @@ class SympyDataTransformer(DataTransformer):
         max_complexity: int | None = None,
     ) -> SympyDataTransformer:
         expanded_expressions: dict[str, sp.Expr] = {
-            str(k): expr.doit() for k, expr in expressions.items()
+            str(k): _substitute_matrix_elements(expr.doit())
+            for k, expr in expressions.items()
         }
         free_symbols: set[sp.Basic] = set()
         for expr in expanded_expressions.values():
@@ -103,6 +104,6 @@ class SympyDataTransformer(DataTransformer):
                 max_complexity=max_complexity,
             )
             functions[variable_name] = PositionalArgumentFunction(
-                function, argument_order
+                function, argument_order, backend
             )
         return cls(functions)
