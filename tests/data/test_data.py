@@ -11,7 +11,9 @@ from tensorwaves.data import (
     NumpyDomainGenerator,
     NumpyUniformRNG,
     PhaseSpaceGenerator,
+    SympyDataTransformer,
     TFUniformRealNumberGenerator,
+    UniformRNG,
     WeightedPhaseSpaceGenerator,
     _generate_without_progress_bar,
     finalize_progress_bar,
@@ -196,3 +198,82 @@ def describe_generate_without_progress_bar():
         generator = SilentGenerator()
         sample = _generate_without_progress_bar(generator, 10, NumpyUniformRNG())
         assert sample == {"x": 1}
+
+
+def describe_to_numpy():
+    masses = {0: 0.135, 1: 0.135, 2: 0.135}
+
+    @pytest.mark.tensorflow
+    @pytest.mark.parametrize("backend", ["jax", "numpy", "tensorflow"])
+    @pytest.mark.parametrize("adaptive_max_weight", [False, True])
+    def it_does_not_change_the_phase_space_sample(
+        backend: Backend, adaptive_max_weight: bool
+    ):
+        samples = [
+            PhaseSpaceGenerator(
+                3.0,
+                masses,
+                bunch_size=1_000,
+                adaptive_max_weight=adaptive_max_weight,
+                backend=backend,
+                to_numpy=to_numpy,
+            ).generate(5_000, UniformRNG(seed=0, backend=backend))
+            for to_numpy in [True, False]
+        ]
+        _check_samples(*samples, backend)
+
+    @pytest.mark.tensorflow
+    @pytest.mark.parametrize("backend", ["jax", "numpy", "tensorflow"])
+    @pytest.mark.parametrize(
+        "generator_type", [PhaseSpaceGenerator, WeightedPhaseSpaceGenerator]
+    )
+    def it_does_not_change_the_intensity_based_sample(
+        backend: Backend,
+        generator_type: type[PhaseSpaceGenerator | WeightedPhaseSpaceGenerator],
+    ):
+        import sympy as sp
+
+        m = sp.Symbol("m")
+        samples = [
+            IntensityDistributionGenerator(
+                generator_type(3.0, masses, backend=backend),
+                create_function(1 / ((m - 1) ** 2 + 0.01), backend=backend),
+                SympyDataTransformer({"m": _Energy(backend)}),
+                bunch_size=1_000,
+                to_numpy=to_numpy,
+            ).generate(3_000, UniformRNG(seed=0, backend=backend))
+            for to_numpy in [True, False]
+        ]
+        _check_samples(*samples, backend)
+
+    def it_does_not_recompile_for_each_bunch():
+        from tensorwaves.data._event_pool import _get_jax_append_function
+
+        _get_jax_append_function.cache_clear()
+        generator = PhaseSpaceGenerator(
+            3.0, masses, bunch_size=1_000, backend="jax", to_numpy=False
+        )
+        generator.generate(5_000, UniformRNG(seed=0, backend="jax"))
+        assert _get_jax_append_function()._cache_size() == 1  # ty:ignore[missing-attribute]
+
+    def it_raises_if_backends_differ():
+        generator = WeightedPhaseSpaceGenerator(3.0, masses, backend="numpy")
+        transformer = SympyDataTransformer({"m": _Energy("jax")})
+        with pytest.raises(ValueError, match=r'uses "numpy" and .* use "jax"'):
+            IntensityDistributionGenerator(
+                generator, FlatDistribution(), transformer, to_numpy=False
+            )
+
+    class _Energy(Function[DataSample, Array]):
+        def __init__(self, backend: str) -> None:
+            self.backend = backend
+
+        def __call__(self, data: DataSample) -> Array:
+            return data["p0"][:, 0]
+
+    def _check_samples(expected: DataSample, sample: DataSample, backend: str) -> None:
+        assert {type(array) for array in expected.values()} == {np.ndarray}
+        assert set(sample) == set(expected)
+        for key, array in sample.items():
+            assert isinstance(array, np.ndarray) is (backend == "numpy")
+            np.testing.assert_allclose(np.asarray(array), expected[key], rtol=1e-12)
