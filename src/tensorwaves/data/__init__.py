@@ -22,6 +22,7 @@ from ._data_sample import (
     merge_events,
     select_events,
 )
+from .phasespace import EvtGenPhaseSpaceGenerator as EvtGenPhaseSpaceGenerator
 from .phasespace import PhaseSpaceGenerator as PhaseSpaceGenerator
 from .phasespace import WeightedPhaseSpaceGenerator as WeightedPhaseSpaceGenerator
 from .rng import JAXUniformRNG as JAXUniformRNG

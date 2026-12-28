@@ -185,6 +185,58 @@ class WeightedPhaseSpaceGenerator(DataGenerator):
         }
 
 
+class EvtGenPhaseSpaceGenerator(DataGenerator):
+    """Implements a phase space generator using EvtGen through ``pyevtgen``.
+
+    Events are unweighted, so no hit-and-miss step is needed and the sample contains no
+    ``"weights"``. In contrast to `PhaseSpaceGenerator`, this generator has no
+    selectable backend. It works with any `.RealNumberGenerator`, which only provides a
+    seed for the random engine of EvtGen, so samples are reproducible but differ from
+    those of other generators.
+
+    Generation becomes impractically slow beyond about nine final state particles, see
+    ``pyevtgen.phase_space()``.
+
+    :param initial_state_mass: Mass of the decaying state.
+    :param final_state_masses: Masses keyed by final-state ID.
+
+    .. seealso::
+
+        :doc:`/amplitude-analysis/phase-space`
+    """
+
+    def __init__(
+        self,
+        initial_state_mass: float,
+        final_state_masses: Mapping[int, float],
+    ) -> None:
+        try:
+            import pyevtgen  # ruff:ignore[import-outside-top-level]
+        except ImportError:  # pragma: no cover
+            raise_missing_module_error("pyevtgen", extras_require="evtgen")
+        self.__phase_space = pyevtgen.phase_space
+        self.__initial_state_mass = initial_state_mass
+        self.__final_state_masses = dict(sorted(final_state_masses.items()))
+
+    def generate(self, size: int, rng: RealNumberGenerator) -> DataSample:
+        r"""Generate a `.DataSample` of phase space four-momenta.
+
+        Returns:
+            A `.DataSample` of **four-momenta** arrays of shape :math:`n \times 4`.
+        """
+        seed = int(rng(1, max_value=2**32)[0])
+        momenta = self.__phase_space(
+            self.__initial_state_mass,
+            list(self.__final_state_masses.values()),
+            n=size,
+            seed=seed,
+        )
+        return {
+            f"p{label}": momenta[:, i]
+            for i, label in enumerate(self.__final_state_masses)
+        }
+
+
 def _activate_backend(backend: Backend) -> None:
     """Select the process-wide `phasespace` backend.
 

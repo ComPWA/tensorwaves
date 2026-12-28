@@ -55,6 +55,7 @@ Issues = "https://github.com/ComPWA/tensorwaves/issues"
 Source = "https://github.com/ComPWA/tensorwaves"
 
 [project.optional-dependencies]
+evtgen = ["pyevtgen"]
 jax = ["jax", "jaxlib"]
 numba = ["numba"]
 phsp = ["phasespace>=2.0.0"]
@@ -108,7 +109,7 @@ notebooks = [
     "pandas",
     "qrules>=0.10.12",  # qrules.io.asmermaid
     "rich[jupyter]",
-    "tensorwaves[jax,pwa,scipy,tf]",
+    "tensorwaves[evtgen,jax,pwa,scipy,tf]",
 ]
 style = [
     { include-group = "notebooks" },
@@ -132,7 +133,7 @@ test-types = [
 types = [
     "numba",
     "sphinx-api-relink",
-    "tensorwaves[jax,pwa,scipy,tf]",
+    "tensorwaves[evtgen,jax,pwa,scipy,tf]",
     "types-PyYAML",
     "types-requests",
     "types-tensorflow",
@@ -314,7 +315,7 @@ pytest ${paths} \
     --durations=0 \
     -k benchmark
 """
-executor = { extra = ["jax", "numba", "pwa", "tf"], group = "test" }
+executor = { extra = ["evtgen", "jax", "numba", "pwa", "tf"], group = "test" }
 help = "Run benchmark tests and visualize performance"
 
 [[tool.poe.groups.test.tasks.benchmark.args]]
@@ -331,7 +332,7 @@ pytest \
     --cov-report=xml \
     ${paths}
 """
-executor = { extra = ["jax", "numba", "pwa", "tf"], group = "test" }
+executor = { extra = ["evtgen", "jax", "numba", "pwa", "tf"], group = "test" }
 help = "Compute how much of the source code is covered by tests"
 
 [[tool.poe.groups.test.tasks.cov.args]]
@@ -359,7 +360,7 @@ positional = true
 
 [tool.poe.groups.test.tasks.test]
 cmd = "pytest --benchmark-disable -m 'slow or not slow' ${paths}"
-executor = { extra = ["jax", "numba", "pwa", "tf"], group = "test" }
+executor = { extra = ["evtgen", "jax", "numba", "pwa", "tf"], group = "test" }
 help = "Run all unit tests"
 
 [[tool.poe.groups.test.tasks.test.args]]
@@ -727,3 +728,11 @@ override-dependencies = [
     "h5py>=3.11,<3.15; python_version < '3.14'",
     "h5py~=3.15.1; python_version >= '3.14'",
 ]
+
+[[tool.uv.index]]
+explicit = true
+name = "pyevtgen"
+url = "https://redeboer.github.io/pyevtgen-test/simple"
+
+[tool.uv.sources]
+pyevtgen = { index = "pyevtgen" }
