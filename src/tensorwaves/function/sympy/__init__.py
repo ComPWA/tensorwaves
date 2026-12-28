@@ -18,7 +18,7 @@ from tensorwaves.function._backend import (
 )
 
 if TYPE_CHECKING:  # pragma: no cover
-    from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
+    from collections.abc import Callable, Iterable, Mapping, Sequence
 
     import sympy as sp
     from sympy.printing.printer import Printer
@@ -480,89 +480,6 @@ def fast_lambdify(  # ruff:ignore[too-many-parameters]
     return recombined_function
 
 
-def _collect_constant_sub_expressions(
-    expression: sp.Basic, free_symbols: Iterable[sp.Basic]
-) -> set[sp.Basic]:
-    import sympy as sp
-
-    free_symbol_set = set(free_symbols)
-    if not free_symbol_set:
-        return set()
-
-    def iterate_constant_sub_expressions(
-        expression: sp.Basic,
-    ) -> Generator[sp.Basic, None, None]:
-        if isinstance(expression, sp.Atom):
-            return
-        if _get_free_symbols(expression) & free_symbol_set:
-            if isinstance(expression, sp.Indexed):
-                return  # its IndexedBase is not a sub-expression
-            for expr in expression.args:
-                yield from iterate_constant_sub_expressions(expr)
-            return
-        yield expression
-
-    return set(iterate_constant_sub_expressions(expression))
-
-
-def extract_constant_sub_expressions(
-    expression: sp.Expr,
-    free_symbols: Iterable[sp.Basic],
-    fix_order: bool = False,
-) -> tuple[sp.Expr, dict[sp.Symbol, sp.Expr]]:
-    """Collapse and extract constant sub-expressions.
-
-    Along with :func:`prepare_caching`, this function prepares a `sympy.Expr
-    <sympy.core.expr.Expr>` for caching during a fit procedure. The function returns a
-    top expression where the constant sub-expressions have been substituted by new
-    symbols :math:`f_i` for each substituted sub-expression, and a `dict` that gives the
-    sub-expressions that those symbols represent. The top expression can be given to
-    :func:`create_parametrized_function`, while the `dict` of sub-expressions can be
-    given to a `.SympyDataTransformer.from_sympy`.
-
-    :param expression: The `~sympy.core.expr.Expr` from which to extract constant
-        sub-expressions.
-    :param free_symbols: `~sympy.core.symbol.Symbol` instance in the main ``expression``
-        that are not constant.
-    :param fix_order: If `False`, the generated symbols for the sub-expressions are not
-        deterministic, because they depend on the hashes of those sub-expressions.
-        Setting this to `True` makes the order deterministic, but this is slower,
-        because requires lambdifying each sub-expression to `str` first.
-
-    .. seealso::
-
-        :ref:`usage/caching:Extract constant sub-expressions`
-    """
-    import sympy as sp
-
-    free_symbols = set(free_symbols)
-    over_defined = free_symbols - _get_free_symbols(expression)
-    if over_defined:
-        over_defined_symbols = sorted(over_defined, key=str)
-        symbol_names = ", ".join(map(str, over_defined_symbols))
-        if len(over_defined) == 1:
-            text = f"Symbol {symbol_names} does"
-        else:
-            text = f"Symbols {symbol_names} do"
-        _LOGGER.warning(f"{text} not appear in the expression")
-
-    constant_sub_expressions = list(
-        _collect_constant_sub_expressions(expression, free_symbols)
-    )
-    if fix_order:
-        constant_sub_expressions = sorted(constant_sub_expressions, key=str)
-    substitutions = {
-        expr: sp.Symbol(f"f{i}") for i, expr in enumerate(constant_sub_expressions)
-    }
-    top_expression = expression.xreplace(substitutions)
-    sub_expressions = {
-        symbol: expr
-        for expr, symbol in substitutions.items()
-        if symbol in _get_free_symbols(top_expression)
-    }
-    return top_expression, sub_expressions  # ty:ignore[invalid-explicit-return]
-
-
 def prepare_caching(
     expression: sp.Expr,
     parameters: Mapping[sp.Basic, ParameterValue],
@@ -598,7 +515,7 @@ def prepare_caching(
 
     .. seealso::
 
-        :ref:`usage/caching:Extract constant sub-expressions`
+        :ref:`usage/caching:Separate constant sub-expressions`
     """
     from ._caching import separate_constants
 

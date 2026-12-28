@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import logging
 from typing import TYPE_CHECKING, cast
 
 import numpy as np
@@ -8,9 +7,7 @@ import pytest
 import sympy as sp
 
 from tensorwaves.function.sympy import (
-    _collect_constant_sub_expressions,
     create_function,
-    extract_constant_sub_expressions,
     fast_lambdify,
     prepare_caching,
     split_expression,
@@ -19,38 +16,11 @@ from tensorwaves.function.sympy import (
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from _pytest.logging import LogCaptureFixture
-
 a, b, c, d, x, y, z = cast("list[sp.Symbol]", sp.symbols("a b c d x y z"))
 
 
 def create_expression(a, x, y, z) -> sp.Expr:
     return a * (x**z + 2 * y)
-
-
-def describe_collect_constant_sub_expressions():
-    @pytest.mark.parametrize(
-        ("free_symbols", "expected"),
-        [
-            ([], set()),
-            ([a], {b * (c * x**2 + d * x**2)}),
-            ([b], {a * x, c * x**2 + d * x**2}),
-            ([c], {a * x, x**2, d * x**2}),
-            ([d], {a * x, c * x**2, x**2}),
-            ([a, c, d], {x**2}),
-            ([x], set()),
-        ],
-    )
-    def it_collects_the_sub_expressions_without_free_symbols(free_symbols, expected):
-        expression = a * x + b * (c * x**2 + d * x**2)
-        sub_expressions = _collect_constant_sub_expressions(expression, free_symbols)
-        assert sub_expressions == expected
-
-    def it_does_not_collect_the_base_of_a_free_indexed_symbol():
-        p = sp.IndexedBase("p")
-        expression = p[0] * sp.exp(x) + p[1] * sp.cos(x) ** 2
-        sub_expressions = _collect_constant_sub_expressions(expression, [p[0]])
-        assert sub_expressions == {sp.exp(x), p[1] * sp.cos(x) ** 2}
 
 
 def describe_create_function():
@@ -74,42 +44,6 @@ def describe_create_function():
         expr = M[0, 0] ** 2 + M[1, 1] ** 2
         func = create_function(expr, backend=backend)
         assert func.argument_order == ("M[0, 0]", "M[1, 1]")
-
-
-def describe_extract_constant_sub_expressions():
-    @pytest.mark.parametrize(
-        ("free_symbols", "expected_top"),
-        [
-            ([], "a*x + b*(c*x**2 + d*x**2)"),
-            ([a], "a*x + f0"),
-            ([a, b], "a*x + b*f0"),
-            ([a, c], "a*x + b*(c*f1 + f0)"),
-            ([a, c, d], "a*x + b*(c*f0 + d*f0)"),
-            ([a, x], "a*x + b*(c*x**2 + d*x**2)"),
-            ([a, b, c, d, x], "a*x + b*(c*x**2 + d*x**2)"),
-        ],
-    )
-    def it_substitutes_the_constant_sub_expressions_by_symbols(
-        free_symbols, expected_top
-    ):
-        original_expression = a * x + b * (c * x**2 + d * x**2)
-        top_expression, sub_exprs = extract_constant_sub_expressions(
-            original_expression, free_symbols, fix_order=True
-        )
-        assert original_expression == top_expression.xreplace(sub_exprs)
-        assert str(top_expression) == expected_top
-
-    def it_warns_about_free_symbols_that_do_not_appear(caplog: LogCaptureFixture):
-        caplog.set_level(logging.INFO)
-        expression = a * z**2
-
-        caplog.clear()
-        extract_constant_sub_expressions(expression, free_symbols=[c])
-        assert "Symbol c does not appear in the expression" in caplog.text
-
-        caplog.clear()
-        extract_constant_sub_expressions(expression, free_symbols=[c, d])
-        assert "Symbols c, d do not appear in the expression" in caplog.text
 
 
 def describe_fast_lambdify():
