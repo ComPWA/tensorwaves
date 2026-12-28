@@ -4,12 +4,21 @@
 from __future__ import annotations
 
 import logging
+import math
 import time
-from typing import TYPE_CHECKING, Any
+import warnings
+from typing import TYPE_CHECKING, Any, Literal
 
 import iminuit
+import numpy as np
 
-from tensorwaves.interface import Estimator, FitResult, Optimizer, ParameterValue
+from tensorwaves.interface import (
+    Estimator,
+    FitResult,
+    FloatArray,
+    Optimizer,
+    ParameterValue,
+)
 from tensorwaves.optimizer.callbacks import Callback, _create_log
 from tensorwaves.optimizer.parameter import ParameterFlattener
 
@@ -22,28 +31,37 @@ _LOGGER = logging.getLogger(__name__)
 class Minuit2(Optimizer):
     """Adapter to `Minuit2 <https://root.cern.ch/root/htmldoc/guides/minuit2/Minuit2.html>`_.
 
-    Implements the `~.interface.Optimizer` interface using `iminuit.Minuit`.
+    Implements the `.Optimizer` interface using `iminuit.Minuit`.
 
-    Args:
-        callback: Optionally insert behavior through :mod:`.callbacks` into the
-            :meth:`optimize` method.
-        use_analytic_gradient: Use the :meth:`.Estimator.gradient` when calling
-            :meth:`optimize`.
-        minuit_modifier: Modify the internal `iminuit.Minuit` optimizer that is
-            constructed during the :meth:`optimize` call. See
-            :ref:`usage/basics:Minuit2` for an example.
-        migrad_args: Keyword arguments given to :meth:`iminuit.Minuit.migrad`.
+    :param callback: Optionally insert behavior through :mod:`.callbacks` into the
+        :meth:`optimize` method.
+    :param derivatives: Derivatives of the estimator to use in :meth:`optimize`. By
+        default, Minuit2 estimates them numerically from estimator values. Use
+        ``"gradient"`` for :meth:`.Estimator.gradient`, or ``"hessian"`` for both
+        :meth:`.Estimator.gradient` and :meth:`.Estimator.hessian`. See
+        :ref:`usage/basics:Analytic derivatives` for an example.
+    :param minuit_modifier: Modify the internal `iminuit.Minuit` optimizer that is
+        constructed during the :meth:`optimize` call. See :ref:`usage/basics:Minuit2`
+        for an example.
+    :param migrad_args: Keyword arguments given to :meth:`iminuit.Minuit.migrad`.
     """
 
     def __init__(
         self,
         callback: Callback | None = None,
-        use_analytic_gradient: bool = False,
+        derivatives: Literal["numerical", "gradient", "hessian"] = "numerical",
         minuit_modifier: Callable[[iminuit.Minuit], None] | None = None,
         migrad_args: dict[str, Any] | None = None,
     ) -> None:
+        if derivatives not in {"numerical", "gradient", "hessian"}:
+            msg = (
+                "derivatives must be 'numerical', 'gradient', or 'hessian', got"
+                f" {derivatives!r}"
+            )
+            raise ValueError(msg)
         self.__callback = callback
-        self.__use_gradient = use_analytic_gradient
+        self.__use_gradient = derivatives != "numerical"
+        self.__use_hessian = derivatives == "hessian"
         if minuit_modifier is not None and not callable(minuit_modifier):
             msg = (
                 "minuit_modifier has to be a callable that takes a"
@@ -103,14 +121,22 @@ class Minuit2(Optimizer):
             update_parameters(pars)
             parameters = parameter_handler.unflatten(flattened_parameters)
             grad = estimator.gradient(parameters)
-            return parameter_handler.flatten(grad).values()
+            return parameter_handler.flatten_gradient(grad)
 
-        minuit = iminuit.Minuit(
-            wrapped_function,  # ty:ignore[invalid-argument-type]
-            tuple(flattened_parameters.values()),
-            grad=wrapped_gradient if self.__use_gradient else None,  # ty:ignore[invalid-argument-type]
-            name=tuple(flattened_parameters),
+        second_derivatives = (
+            _create_second_derivatives(estimator, initial_parameters)
+            if self.__use_hessian
+            else {}
         )
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", message="hessian overrides g2")
+            minuit = iminuit.Minuit(
+                wrapped_function,
+                tuple(flattened_parameters.values()),
+                grad=wrapped_gradient if self.__use_gradient else None,  # ty:ignore[invalid-argument-type]
+                name=tuple(flattened_parameters),
+                **second_derivatives,
+            )
         minuit.errors = tuple(
             0.1 * abs(x) if abs(x) else 0.1 for x in flattened_parameters.values()
         )
@@ -134,7 +160,7 @@ class Minuit2(Optimizer):
 
         assert minuit.fmin is not None  # ruff:ignore[assert]
         fit_result = FitResult(
-            minimum_valid=minuit.valid,
+            minimum_valid=_is_valid(minuit),
             execution_time=end_time - start_time,
             function_calls=minuit.fmin.nfcn,
             estimator_value=minuit.fmin.fval,
@@ -155,3 +181,28 @@ class Minuit2(Optimizer):
             )
 
         return fit_result
+
+
+def _create_second_derivatives(
+    estimator: Estimator, initial_parameters: Mapping[str, ParameterValue]
+) -> dict[str, Any]:
+    """Create the second-derivative arguments for `iminuit.Minuit`.
+
+    The full Hessian is accompanied by its diagonal, because Minuit2 asks for the
+    diagonal without checking that it is available when the Hessian has a negative
+    diagonal element at the starting point. This makes iminuit warn that the diagonal
+    has no effect.
+    """
+    parameter_handler = ParameterFlattener(initial_parameters)
+    names = tuple(parameter_handler.flatten(initial_parameters))
+
+    def hessian(pars: list) -> FloatArray:
+        parameters = parameter_handler.unflatten(dict(zip(names, pars, strict=True)))
+        return estimator.hessian({**initial_parameters, **parameters})
+
+    return {"g2": lambda pars: np.diagonal(hessian(pars)), "hessian": hessian}
+
+
+def _is_valid(minuit: iminuit.Minuit) -> bool:
+    """Check validity, as iminuit can accept a minimum for which the errors are NaN."""
+    return minuit.valid and all(map(math.isfinite, minuit.errors))

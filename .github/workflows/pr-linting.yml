@@ -11,4 +11,4 @@ on:
 
 jobs:
   lint-pr:
-    uses: ComPWA/actions/.github/workflows/pr-linting.yml@826112415aa683bb2d73df87e84444a047f8cad7 # v4.1.8
+    uses: ComPWA/actions/.github/workflows/pr-linting.yml@bab61e08d650c36af46e9eb5ce126902fbe32d41 # v4.2.3

@@ -12,13 +12,26 @@ if TYPE_CHECKING:
 
     from tqdm.auto import tqdm
 
-    from tensorwaves.interface import DataSample
+    from tensorwaves.interface import Array, DataSample
 
 
 def get_number_of_events(four_momenta: DataSample) -> int:
+    """Get the length of the first column that is an array.
+
+    Columns can also be scalars, for instance if a cached sub-expression is constant.
+
+    >>> get_number_of_events({"f0": np.array(2.0), "x": np.ones(5)})
+    5
+    >>> get_number_of_events({})
+    0
+    """
     if len(four_momenta) == 0:
         return 0
-    return len(next(iter(four_momenta.values())))
+    for column in four_momenta.values():
+        if np.ndim(column) > 0:
+            return len(column)
+    msg = "Cannot determine the number of events, because all columns are scalars"
+    raise ValueError(msg)
 
 
 def merge_events(sample1: DataSample, sample2: DataSample) -> DataSample:
@@ -28,7 +41,7 @@ def merge_events(sample1: DataSample, sample2: DataSample) -> DataSample:
 
 def _determine_merge_method(
     sample: DataSample,
-) -> Callable[[tuple[np.ndarray, np.ndarray]], np.ndarray]:
+) -> Callable[[tuple[Array, Array]], Array]:
     if len(sample) == 0:
         return operator.itemgetter(1)
     some_array = next(iter(sample.values()))
@@ -44,7 +57,7 @@ def _determine_merge_method(
 def _merge_events(
     sample1: DataSample,
     sample2: DataSample,
-    merge_method: Callable[[tuple[np.ndarray, np.ndarray]], np.ndarray],
+    merge_method: Callable[[tuple[Array, Array]], Array],
 ) -> DataSample:
     if len(sample1) and len(sample2) and set(sample1) != set(sample2):
         msg = "Keys of data sets are not matching"

@@ -53,21 +53,22 @@ BINDER_LINK = f"https://mybinder.org/v2/gh/ComPWA/{REPO_NAME}/{BRANCH}?urlpath=l
 add_module_names = False
 api_github_repo = f"{ORGANIZATION}/{REPO_NAME}"
 api_target_substitutions: dict[str, str | tuple[str, str]] = {
-    "DataSample": "tensorwaves.interface.DataSample",
+    "Array": ("obj", "tensorwaves.interface.Array"),
+    "DataSample": ("obj", "tensorwaves.interface.DataSample"),
+    "FloatArray": ("obj", "tensorwaves.interface.FloatArray"),
+    "FunctionInput": ("obj", "tensorwaves.interface.FunctionInput"),
+    "InputType": ("obj", "tensorwaves.interface.InputType"),
+    "np.floating": "numpy.floating",
     "np.ndarray": "numpy.ndarray",
-    "ParameterValue": "tensorwaves.interface.ParameterValue",
+    "OutputType": ("obj", "tensorwaves.interface.OutputType"),
+    "ParameterValue": ("obj", "tensorwaves.interface.ParameterValue"),
     "Path": "pathlib.Path",
     "ProgressColumn": "rich.progress.ProgressColumn",
+    "ScalarT": ("obj", "tensorwaves.interface.ScalarT"),
     "sp.Basic": "sympy.core.basic.Basic",
     "sp.Expr": "sympy.core.expr.Expr",
     "sp.Symbol": "sympy.core.symbol.Symbol",
     "TypeAliasForwardRef": "typing.TypeAlias",
-}
-api_target_types: dict[str, str | tuple[str, str]] = {
-    "tensorwaves.interface.DataSample": "obj",
-    "tensorwaves.interface.InputType": "obj",
-    "tensorwaves.interface.OutputType": "obj",
-    "tensorwaves.interface.ParameterValue": "obj",
 }
 author = ""
 autodoc_default_options = {
@@ -77,9 +78,10 @@ autodoc_default_options = {
 }
 autodoc_member_order = "bysource"
 autodoc_type_aliases = {
+    "Array": "tensorwaves.interface.Array",
     "DataSample": "tensorwaves.interface.DataSample",
-    "InputType": "tensorwaves.interface.InputType",
-    "OutputType": "tensorwaves.interface.OutputType",
+    "FloatArray": "tensorwaves.interface.FloatArray",
+    "FunctionInput": "tensorwaves.interface.FunctionInput",
     "ParameterValue": "tensorwaves.interface.ParameterValue",
 }
 autodoc_typehints_format = "short"
@@ -99,10 +101,11 @@ copyright = f"2020, {ORGANIZATION}"
 default_role = "py:obj"
 exclude_patterns = [
     "**.ipynb_checkpoints",
+    "**AGENTS.md",
+    "**CLAUDE.md",
+    "**GEMINI.md",
     "*build",
     "adr*",
-    "AGENTS.md",
-    "CLAUDE.md",
     "tests",
 ]
 extensions = [
@@ -218,17 +221,6 @@ intersphinx_mapping = {
     "sympy": ("https://docs.sympy.org/latest", None),
     "tensorflow": (get_tensorflow_url(), "tensorflow.inv"),
 }
-linkcheck_anchors = bool(os.environ.get("CI"))
-linkcheck_anchors_ignore = [
-    r"pip\-installation\-gpu\-cuda",
-]
-linkcheck_ignore = [
-    "https://doi.org/10.5281/zenodo",  # 403 for zenodo.org
-    "https://stackoverflow.com/a/9730706",
-    "https://unix.stackexchange.com/a/129144",
-    "https://zenodo.org",  # 403
-]
-linkcheck_timeout = 60
 mermaid_height = "auto"  # do not stretch diagrams to the default 500px
 mermaid_init_config = {
     "flowchart": {
@@ -240,7 +232,9 @@ mermaid_init_config = {
     "themeVariables": {"fontSize": "12px"},
 }
 modindex_common_prefix = [f"{PACKAGE}."]
+myst_colon_fence_exact_match = True
 myst_enable_extensions = [
+    "alert",
     "amsmath",
     "colon_fence",
     "dollarmath",

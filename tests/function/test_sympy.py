@@ -46,23 +46,29 @@ def describe_collect_constant_sub_expressions():
         sub_expressions = _collect_constant_sub_expressions(expression, free_symbols)
         assert sub_expressions == expected
 
+    def it_does_not_collect_the_base_of_a_free_indexed_symbol():
+        p = sp.IndexedBase("p")
+        expression = p[0] * sp.exp(x) + p[1] * sp.cos(x) ** 2
+        sub_expressions = _collect_constant_sub_expressions(expression, [p[0]])
+        assert sub_expressions == {sp.exp(x), p[1] * sp.cos(x) ** 2}
+
 
 def describe_create_function():
-    @pytest.mark.parametrize("backend", ["jax", "math", "numpy", "tf"])
+    @pytest.mark.parametrize("backend", ["jax", "math", "numpy", "tensorflow"])
     def it_orders_the_arguments_as_the_symbols_appear(backend: str):
         expression = create_expression(a, x, y, z)
         function = create_function(expression, backend)
         assert callable(function.function)
         assert function.argument_order == ("a", "x", "y", "z")
 
-    @pytest.mark.parametrize("backend", ["jax", "math", "numpy", "tf"])
+    @pytest.mark.parametrize("backend", ["jax", "math", "numpy", "tensorflow"])
     def it_names_indexed_symbols_by_their_index(backend: str):
         a = sp.IndexedBase("A")
         expr = a[0] ** 2 + a[1] ** 2
         func = create_function(expr, backend=backend)
         assert func.argument_order == ("A[0]", "A[1]")
 
-    @pytest.mark.parametrize("backend", ["jax", "math", "numpy", "tf"])
+    @pytest.mark.parametrize("backend", ["jax", "math", "numpy", "tensorflow"])
     def it_names_matrix_symbols_by_their_element(backend: str):
         M = sp.MatrixSymbol("M", 2, 2)  # ruff:ignore[non-lowercase-variable-in-function]
         expr = M[0, 0] ** 2 + M[1, 1] ** 2
@@ -107,7 +113,7 @@ def describe_extract_constant_sub_expressions():
 
 
 def describe_fast_lambdify():
-    @pytest.mark.parametrize("backend", ["jax", "math", "numpy", "tf"])
+    @pytest.mark.parametrize("backend", ["jax", "math", "numpy", "tensorflow"])
     @pytest.mark.parametrize("max_complexity", [0, 1, 2, 3, 4, 5])
     @pytest.mark.parametrize("use_cse", [False, True])
     @pytest.mark.parametrize("use_jit", [False, True, None])
@@ -124,7 +130,7 @@ def describe_fast_lambdify():
                 max_complexity=max_complexity,
             )
 
-        if use_jit and backend not in {"jax", "numba"}:
+        if use_jit and backend not in {"jax", "numba", "tensorflow"}:
             with pytest.warns(
                 UserWarning,
                 match=f"Backend {backend} does not yet() support JIT compilation",
@@ -165,6 +171,39 @@ def describe_prepare_caching():
         f0 = sp.Symbol("f0")
         assert cache_expression == a * x + d * f0
         assert transformer_expressions == {x: x, f0: y**2}
+
+    def it_passes_on_only_the_variables_that_the_cache_expression_needs():
+        cache_expression, transformer_expressions = prepare_caching(
+            expression=a * sp.exp(y) + d * sp.sin(z),
+            parameters={a: 1.0, d: 1.0},
+            free_parameters={a, d},
+            fix_order=True,
+        )
+        f0, f1 = sp.symbols("f0 f1")
+        assert cache_expression == a * f0 + d * f1
+        assert transformer_expressions == {f0: sp.exp(y), f1: sp.sin(z)}
+
+    def it_passes_on_variables_that_also_appear_in_each_sub_expression():
+        cache_expression, transformer_expressions = prepare_caching(
+            expression=a * x + sp.exp(y) * sp.sin(x * y),
+            parameters={a: 1.0},
+            free_parameters={a},
+        )
+        f0 = sp.Symbol("f0")
+        assert cache_expression == a * x + f0
+        assert transformer_expressions == {x: x, f0: sp.exp(y) * sp.sin(x * y)}
+
+    def it_names_matrix_symbols_by_their_element():
+        M = sp.MatrixSymbol("M", 2, 2)  # ruff:ignore[non-lowercase-variable-in-function]
+        cache_expression, transformer_expressions = prepare_caching(
+            expression=a * M[0, 0] + sp.exp(M[1, 1]),
+            parameters={a: 1.0},
+            free_parameters={a},
+        )
+        f0 = sp.Symbol("f0")
+        m00, m11 = sp.Symbol("M[0, 0]"), sp.Symbol("M[1, 1]")
+        assert cache_expression == a * m00 + f0
+        assert transformer_expressions == {m00: m00, f0: sp.exp(m11)}
 
 
 def describe_split_expression():

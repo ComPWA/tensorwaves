@@ -2,20 +2,26 @@
 
 from __future__ import annotations
 
+import sys
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any, Generic, TypeVar
+from typing import TYPE_CHECKING, Any, Generic, TypeAlias, overload
 
 import attrs
 import numpy as np
 from attrs import field, frozen
 from attrs.validators import instance_of, optional
 
+if sys.version_info >= (3, 13):
+    from typing import TypeVar
+else:
+    from typing_extensions import TypeVar  # https://peps.python.org/pep-0696
+
 if TYPE_CHECKING:  # pragma: no cover
     from IPython.lib.pretty import PrettyPrinter
 
 
-InputType = TypeVar("InputType")
+InputType = TypeVar("InputType", contravariant=True)  # ruff: ignore[type-name-incorrect-variance]
 """The argument type of a :meth:`.Function.__call__`."""
 OutputType = TypeVar("OutputType")
 """The return type of a :meth:`.Function.__call__`."""
@@ -33,36 +39,87 @@ class Function(ABC, Generic[InputType, OutputType]):
     """
 
     @abstractmethod
-    def __call__(self, data: InputType) -> OutputType: ...
+    def __call__(self, data: InputType, /) -> OutputType: ...
 
 
-DataSample = dict[str, np.ndarray]
+ScalarT = TypeVar("ScalarT", bound=np.generic, default=Any)
+"""The scalar type (dtype) of an `Array`."""
+Array: TypeAlias = np.ndarray[Any, np.dtype[ScalarT]]
+"""Type representing numerical arrays.
+
+The alias is generic in its scalar type, so `Array` is dtype-agnostic, while
+`FloatArray` narrows to an array of floats.
+"""
+FloatArray: TypeAlias = Array[np.floating]
+"""An `Array` of real-valued numbers."""
+DataSample = dict[str, Array]
 """Mapping of variable names to a sequence of data points, used by `Function`."""
 ParameterValue = complex | float
-"""Allowed types for parameter values."""
+"""Allowed types for scalar parameter values."""
+ParameterType = ParameterValue | Array
+"""Types for parameter values in an evaluation, including arrays of values.
+
+An array of parameter values represents several parameter points that are evaluated in
+one call through `broadcasting
+<https://numpy.org/doc/stable/user/basics.broadcasting.html>`_ against the event axis of
+a `.DataSample`. This can be used to propagate fit uncertainties by evaluating over e.g.
+bootstrapped parameter samples.
+
+A single call avoids the overhead of a Python loop. This helps most on a GPU, or on a
+CPU with small data samples. Memory use scales with the number of parameter points times
+the number of events, so split sets of parameter points that do not fit in memory. On a
+CPU, smaller chunks can also be faster for large data samples.
+"""
+FunctionInput: TypeAlias = Mapping[str, ParameterType]
+"""Input for functions that are created from an expression.
+
+This is a wider, read-only variant of `DataSample`: any `DataSample` is a valid input,
+but values may also be scalars, which are broadcast against the arrays.
+"""
 
 
 class ParametrizedFunction(Function[InputType, OutputType]):
-    """Interface of a callable function.
+    """Interface of a callable function with parameters.
 
     A `ParametrizedFunction` identifies certain variables in a mathematical expression
     as **parameters**. Remaining variables are considered **domain variables**. Domain
-    variables are the argument of the evaluation (see
-    :func:`~ParametrizedFunction.__call__`), while the parameters are controlled via
-    :attr:`parameters` (getter) and :meth:`update_parameters` (setter). This mechanism
-    is especially important for an `Estimator`.
+    variables are the first argument of the evaluation (see
+    :func:`~ParametrizedFunction.__call__`), while parameter values can be passed as the
+    second argument. Parameter values that are not provided at the call fall back to the
+    default values in :attr:`parameters`. A `ParametrizedFunction` is immutable: a call
+    never affects later calls, which makes it thread-safe and safe to trace for JIT
+    compilers like ``jax.jit``. Use :meth:`with_parameters` to create a new function
+    with different default parameter values.
 
     .. automethod:: __call__
     """
 
+    @abstractmethod
+    def __call__(
+        self,
+        data: InputType,
+        /,
+        parameters: Mapping[str, ParameterType] | None = None,
+    ) -> OutputType:
+        """Evaluate the function over ``data`` for these parameter values.
+
+        Given parameter values are merged with the defaults in :attr:`parameters` for
+        this evaluation only. Parameter values may be arrays, as long as they broadcast
+        against the event arrays in ``data`` (see `.ParameterType`). An array of ``p``
+        parameter values therefore needs the shape ``(p, 1)``. An `Estimator` takes the
+        shape ``(p,)`` instead and adds the event axis itself.
+        """
+
     @property
     @abstractmethod
     def parameters(self) -> dict[str, ParameterValue]:
-        """`dict` of parameters."""
+        """`dict` of default parameter values."""
 
     @abstractmethod
-    def update_parameters(self, new_parameters: Mapping[str, ParameterValue]) -> None:
-        """Update the collection of parameters."""
+    def with_parameters(
+        self, parameters: Mapping[str, ParameterValue], /
+    ) -> ParametrizedFunction[InputType, OutputType]:
+        """Create a new function with updated default parameter values."""
 
 
 class DataTransformer(Function[DataSample, DataSample]):
@@ -73,7 +130,7 @@ class DataTransformer(Function[DataSample, DataSample]):
     """
 
 
-class Estimator(Function[Mapping[str, ParameterValue], float]):
+class Estimator(Function[Mapping[str, ParameterType], float | FloatArray]):
     """Estimator for discrepancy model and data.
 
     See the :mod:`.estimator` module for different implementations of this interface.
@@ -81,15 +138,45 @@ class Estimator(Function[Mapping[str, ParameterValue], float]):
     .. automethod:: __call__
     """
 
+    @overload
+    def __call__(self, parameters: Mapping[str, ParameterValue], /) -> float: ...
+    @overload
+    def __call__(self, parameters: Mapping[str, Array], /) -> FloatArray: ...
+    @overload
+    def __call__(
+        self, parameters: Mapping[str, ParameterType], /
+    ) -> float | FloatArray: ...
     @abstractmethod
-    def __call__(self, parameters: Mapping[str, ParameterValue]) -> float:  # ty:ignore[invalid-method-override]
-        """Compute estimator value for this combination of parameter values."""
+    def __call__(
+        self, parameters: Mapping[str, ParameterType], /
+    ) -> float | FloatArray:
+        """Compute estimator value for this combination of parameter values.
+
+        Parameter values may be one-dimensional arrays of shape ``(p,)``, in which case
+        the estimator returns an array of ``p`` estimator values, one for each parameter
+        point (see `.ParameterType`).
+        """
 
     @abstractmethod
     def gradient(
-        self, parameters: Mapping[str, ParameterValue]
+        self, parameters: Mapping[str, ParameterValue], /
     ) -> dict[str, ParameterValue]:
-        """Calculate gradient for given parameter mapping."""
+        """Calculate gradient for given parameter mapping.
+
+        In contrast to :meth:`.Estimator.__call__`, parameter values have to be scalars.
+        """
+
+    def hessian(self, parameters: Mapping[str, ParameterValue], /) -> FloatArray:
+        """Calculate the matrix of second derivatives for given parameter mapping.
+
+        Rows and columns follow the order of ``parameters``. A complex parameter takes
+        up two consecutive rows and columns, for its real and its imaginary part. As for
+        :meth:`gradient`, parameter values have to be scalars.
+
+        Implementing this method is optional.
+        """
+        msg = f"{type(self).__name__} does not implement a Hessian"
+        raise NotImplementedError(msg)
 
 
 _PARAMETER_DICT_VALIDATOR = attrs.validators.deep_mapping(
@@ -125,7 +212,7 @@ class FitResult:
     :ref:`amplitude-analysis:Covariance matrix`.
     """
 
-    @parameter_errors.validator  # ty:ignore[unresolved-attribute]
+    @parameter_errors.validator
     def _check_parameter_errors(
         self, _: attrs.Attribute, value: dict[str, ParameterValue] | None
     ) -> None:
@@ -153,14 +240,14 @@ class FitResult:
                             with p.group(indent=1, open="{"):
                                 for key, val in value.items():
                                     p.breakable()
-                                    p.pretty(key)  # ty:ignore[unresolved-attribute]
+                                    p.pretty(key)  # ty:ignore[missing-attribute]
                                     p.text(": ")
-                                    p.pretty(val)  # ty:ignore[unresolved-attribute]
+                                    p.pretty(val)  # ty:ignore[missing-attribute]
                                     p.text(",")
                             p.breakable()
                             p.text("}")
                         else:
-                            p.pretty(value)  # ty:ignore[unresolved-attribute]
+                            p.pretty(value)  # ty:ignore[missing-attribute]
                         p.text(",")
             p.breakable()
             p.text(")")
@@ -207,7 +294,7 @@ class RealNumberGenerator(ABC):
     @abstractmethod
     def __call__(
         self, size: int, min_value: float = 0.0, max_value: float = 1.0
-    ) -> np.ndarray:
+    ) -> Array:
         """Generate random floats in the range [min_value, max_value)."""
 
     @property
@@ -229,7 +316,7 @@ class DataGenerator(ABC):
 
     @abstractmethod
     def generate(self, size: int, rng: RealNumberGenerator) -> DataSample:
-        r"""Generate a `.DataSample` with :code:`size` events.
+        r"""Generate a `.DataSample` with ``size`` events.
 
         Returns:
             A `tuple` of a `.DataSample` with an array of weights.

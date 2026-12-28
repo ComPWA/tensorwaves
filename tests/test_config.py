@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from tensorwaves import configure
+from tensorwaves import configure, initialize
 from tensorwaves.config import _jax_config, _tensorflow_precision
 
 
@@ -108,6 +108,30 @@ print(jnp.asarray([1.0]).dtype.name)
             configure(jax_precision="float64")
             assert jax.config.x64_enabled
 
+        @pytest.mark.parametrize("precision", ["float32", "float64"])
+        def it_is_respected_by_an_estimator(precision: str):
+            """Estimators initialize JAX through :func:`.configure`, not a fixed x64 flag."""
+            code = f"""
+import numpy as np
+import sympy as sp
+from tensorwaves import configure
+from tensorwaves.estimator import ChiSquared
+from tensorwaves.function.sympy import create_parametrized_function
+configure(jax_precision={precision!r})
+x, a = sp.symbols("x a")
+function = create_parametrized_function(a * x, {{a: 1.0}}, backend="jax")
+estimator = ChiSquared(
+    function,
+    domain={{"x": np.linspace(0, 1, num=10)}},
+    observed_values=np.zeros(10),
+)
+import jax
+print(jax.config.x64_enabled, estimator({{"a": 1.0}}).dtype.name)
+"""
+            x64_enabled = precision == "float64"
+            assert _run(code) == f"{x64_enabled} {precision}"
+
+    @pytest.mark.tensorflow
     def describe_tensorflow_precision():
         @pytest.mark.parametrize(
             argnames=("precision", "expected"),
@@ -173,3 +197,76 @@ print(hasattr(tf.constant([1, 2]), "astype"))
             configure(**arguments)
         assert _jax_config.precision == jax_precision
         assert _tensorflow_precision() == tensorflow_precision
+
+
+def describe_initialize():
+    def it_applies_the_jax_precision():
+        environment = os.environ.copy()
+        environment["JAX_ENABLE_X64"] = "false"
+        code = """
+import jax.numpy as jnp
+from tensorwaves import initialize
+initialize("jax")
+print(jnp.asarray([1.0]).dtype.name)
+"""
+        assert _run(code, env=environment) == "float32"
+
+    @pytest.mark.tensorflow
+    def it_applies_the_tensorflow_precision():
+        code = """
+import tensorflow as tf
+from tensorwaves import configure, initialize
+configure(tensorflow_precision="float32")
+initialize("tensorflow")
+print(tf.experimental.numpy.asarray([1.0]).dtype.name)
+"""
+        assert _run(code) == "float32"
+
+    def it_overrides_a_precision_set_through_jax():
+        code = """
+import jax
+from tensorwaves import initialize
+jax.config.update("jax_enable_x64", False)
+initialize("jax")
+print(jax.config.x64_enabled)
+"""
+        environment = os.environ.copy()
+        environment.pop("JAX_ENABLE_X64", None)
+        assert _run(code, env=environment) == "True"
+
+    @pytest.mark.parametrize(
+        argnames=("backend", "extra"),
+        argvalues=[("jax", "jax"), ("tensorflow", "tf")],
+    )
+    def it_suggests_the_extra_if_the_backend_is_missing(
+        backend: Any, extra: str, monkeypatch: pytest.MonkeyPatch
+    ):
+        monkeypatch.setitem(sys.modules, backend, None)
+        with pytest.raises(ImportError, match=rf"pip install tensorwaves\[{extra}\]"):
+            initialize(backend)
+
+    def it_rejects_a_backend_without_configurable_precision():
+        backend: Any = "numpy"
+        with pytest.raises(ValueError, match="'jax' or 'tensorflow', not 'numpy'"):
+            initialize(backend)
+
+
+def it_fuses_jax_functions_with_many_parameters_into_one_loop():
+    """Fail if XLA renames or removes the option that raises its fusion limit."""
+    environment = os.environ.copy()
+    environment.pop("XLA_FLAGS", None)
+    code = """
+import numpy as np
+import sympy as sp
+from tensorwaves.function.sympy import create_function
+
+x, *parameters = sp.symbols("x a:200")
+expression = sp.Add(*[a * x**i for i, a in enumerate(parameters, 1)])
+function = create_function(expression, backend="jax")
+values = {str(a): 1.0 for a in parameters}
+data = {"x": np.linspace(0, 1, num=1_000), **values}
+args = [data[name] for name in function.argument_order]
+compiled = function.function.lower(*args).compile()
+print(compiled.as_text().count(" fusion("))
+"""
+    assert _run(code, env=environment) == "1"
