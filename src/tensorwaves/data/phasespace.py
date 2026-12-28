@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 from tqdm.auto import tqdm
@@ -50,12 +50,11 @@ class PhaseSpaceGenerator(DataGenerator):
         `.IntensityDistributionGenerator`. The generated distribution stays the same,
         but the events differ from those that are generated without this option for the
         same seed. See :doc:`/amplitude-analysis/phase-space`.
-    :param backend: Computational backend used by `WeightedPhaseSpaceGenerator`.
-    :param to_numpy: Set to `False` to select the events on the device of the
-        ``backend`` and to return arrays of that ``backend``, which can be on a GPU.
+    :param backend: Computational backend used by `WeightedPhaseSpaceGenerator`. The
+        generated arrays are arrays of this backend, which can be on a GPU.
     """
 
-    def __init__(  # ruff:ignore[too-many-parameters]
+    def __init__(
         self,
         initial_state_mass: float,
         final_state_masses: Mapping[int, float],
@@ -63,14 +62,12 @@ class PhaseSpaceGenerator(DataGenerator):
         *,
         adaptive_max_weight: bool = False,
         backend: Backend = "numpy",
-        to_numpy: bool = True,
     ) -> None:
         self.__phsp_generator = WeightedPhaseSpaceGenerator(
             initial_state_mass, final_state_masses, backend=backend
         )
         self.__bunch_size = bunch_size
         self.__adaptive_max_weight = adaptive_max_weight
-        self.__to_numpy = to_numpy
         # https://github.com/ComPWA/tensorwaves/issues/395
         self.show_progress = True
 
@@ -89,38 +86,20 @@ class PhaseSpaceGenerator(DataGenerator):
             :ref:`amplitude-analysis:2.1 Generate phase space sample` and
             :doc:`/amplitude-analysis/phase-space`
         """
-        return self.__generate(
-            size, rng, show_progress=self.show_progress, to_numpy=self.__to_numpy
-        )
-
-    def _generate_on_device(self, size: int, rng: RealNumberGenerator) -> DataSample:
-        """Generate a sample as arrays of the backend, which can be on a GPU."""
-        return self.__generate(size, rng, show_progress=False, to_numpy=False)
-
-    def __generate(
-        self,
-        size: int,
-        rng: RealNumberGenerator,
-        *,
-        show_progress: bool,
-        to_numpy: bool,
-    ) -> DataSample:
         if size <= 0:
             return {}
         progress_bar = tqdm(
             total=size,
             desc="Generating phase space sample",
-            disable=not show_progress or _LOGGER.level > logging.WARNING,
+            disable=not self.show_progress or _LOGGER.level > logging.WARNING,
         )
         pool = None
         max_weight = 0.0 if self.__adaptive_max_weight else _MAX_PHASESPACE_WEIGHT
         while pool is None or len(pool) < size:
-            phsp_momenta = self.__phsp_generator._generate_on_device(  # ruff:ignore[private-member-access]
-                self.__bunch_size, rng
-            )
+            phsp_momenta = self.__phsp_generator.generate(self.__bunch_size, rng)
             weights = phsp_momenta.pop("weights")
             if pool is None:
-                pool = create_event_pool(phsp_momenta, size, to_numpy=to_numpy)
+                pool = create_event_pool(phsp_momenta, weights, size)
             if self.__adaptive_max_weight:
                 bunch_max = get_maximum(weights)
                 if bunch_max > max_weight:
@@ -150,9 +129,8 @@ class WeightedPhaseSpaceGenerator(DataGenerator):
     :param backend: Computational backend used to generate the sample. The
         ``tensorflow`` and ``jax`` backends require the ``tf`` and ``jax`` extras. Any
         `.RealNumberGenerator` can be used. A foreign stream supplies a seed, keeping
-        samples reproducible.
-    :param to_numpy: Set to `False` to return arrays of the ``backend``, which can be on
-        a GPU, instead of NumPy arrays.
+        samples reproducible. Generated arrays are arrays of this backend, which can be
+        on a GPU.
 
     .. seealso::
 
@@ -165,13 +143,11 @@ class WeightedPhaseSpaceGenerator(DataGenerator):
         final_state_masses: Mapping[int, float],
         *,
         backend: Backend = "numpy",
-        to_numpy: bool = True,
     ) -> None:
         if backend not in _BACKEND_EXTRAS:
             msg = f'Backend must be one of {sorted(_BACKEND_EXTRAS)}, got "{backend}"'
             raise ValueError(msg)
         self.__backend = backend
-        self.__to_numpy = to_numpy
         _activate_backend(backend)
         import phasespace  # ruff:ignore[import-outside-top-level]
 
@@ -193,15 +169,6 @@ class WeightedPhaseSpaceGenerator(DataGenerator):
             A `tuple` of a `.DataSample` (**four-momenta**) with an event-wise sequence
             of weights. The four-momenta are arrays of shape :math:`n \times 4`.
         """
-        sample = self._generate_on_device(size, rng)
-        if not self.__to_numpy:
-            return sample
-        return {key: np.asarray(array) for key, array in sample.items()}
-
-    def _generate_on_device(
-        self, size: int, rng: RealNumberGenerator
-    ) -> dict[str, Any]:
-        """Generate a sample as arrays of the backend, which can be on a GPU."""
         _activate_backend(self.__backend)
         from phasespace.backend import array_api  # ruff:ignore[import-outside-top-level]
 
