@@ -16,7 +16,14 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 import sympy as sp
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
+    from collections.abc import (
+        Callable,
+        Collection,
+        Iterable,
+        Iterator,
+        Mapping,
+        Sequence,
+    )
 
     from sympy.printing.printer import Printer
 
@@ -60,13 +67,18 @@ def replace_symbols(
         if type(node)._xreplace is not sp.Basic._xreplace:  # ruff:ignore[private-member-access]
             result = node.xreplace(replacements)
         else:
-            args = [visit(a) if isinstance(a, sp.Basic) else a for a in node.args]
-            is_same = all(new is old for new, old in zip(args, node.args, strict=True))
-            result = node if is_same else _rebuild(node, args)
+            result = _visit_arguments(node, visit)
         results[node] = result
         return result
 
     return visit(expression)
+
+
+def _visit_arguments(node: sp.Basic, visit: Callable[[sp.Basic], sp.Basic]) -> sp.Basic:
+    """Apply a function to each argument and only rebuild the node if one changes."""
+    args = [visit(arg) if isinstance(arg, sp.Basic) else arg for arg in node.args]
+    is_unchanged = all(new is old for new, old in zip(args, node.args, strict=True))
+    return node if is_unchanged else _rebuild(node, args)
 
 
 def find_free_symbols(expression: sp.Basic) -> set[sp.Basic]:
@@ -163,21 +175,39 @@ def collect_common_factors(expression: sp.Expr) -> sp.Expr:
     >>> collect_common_factors(sp.exp(a * x * y - b * x * y))
     exp(x*(y*(a - b)))
     """
+
+    def factor_sum(node: sp.Basic) -> sp.Basic:
+        if isinstance(node, sp.Add) and node.is_commutative:
+            return _factor_terms([_split_factors(term) for term in node.args])
+        return node
+
+    return transform_nodes(expression, factor_sum)  # ty:ignore[invalid-explicit-return]
+
+
+def transform_nodes(
+    expression: sp.Basic, transform: Callable[[sp.Basic], sp.Basic]
+) -> sp.Basic:
+    """Apply a function to each node with arguments, from the innermost ones outwards.
+
+    Equal nodes are visited only once.
+
+    >>> x, y = sp.symbols("x y")
+    >>> transform_nodes(
+    ...     sp.sin(x + y) + x * y,
+    ...     lambda node: sp.Mul(*node.args) if node.is_Add else node,
+    ... )
+    x*y*sin(x*y)
+    """
     known: dict[sp.Basic, sp.Basic] = {}
 
     def visit(node: sp.Basic) -> sp.Basic:
         if not node.args:
             return node
         if node not in known:
-            args = [visit(arg) for arg in node.args]
-            is_unchanged = all(a is b for a, b in zip(args, node.args, strict=True))
-            result = node if is_unchanged else _rebuild(node, args)
-            if isinstance(result, sp.Add) and result.is_commutative:
-                result = _factor_terms([_split_factors(term) for term in result.args])
-            known[node] = result
+            known[node] = transform(_visit_arguments(node, visit))
         return known[node]
 
-    return visit(expression)  # ty:ignore[invalid-explicit-return]
+    return visit(expression)
 
 
 def _split_factors(term: sp.Expr) -> tuple[sp.Expr, tuple[sp.Expr, ...]]:
@@ -727,21 +757,10 @@ def split_complex_numbers(
 
 
 def _protect_absolute_values(expression: sp.Expr) -> sp.Expr:
-    known: dict[sp.Basic, sp.Basic] = {}
+    def protect(node: sp.Basic) -> sp.Basic:
+        return AbsoluteValue(*node.args) if isinstance(node, sp.Abs) else node
 
-    def visit(node: sp.Basic) -> sp.Basic:
-        if not node.args:
-            return node
-        if node not in known:
-            args = [visit(arg) for arg in node.args]
-            is_unchanged = all(a is b for a, b in zip(args, node.args, strict=True))
-            if isinstance(node, sp.Abs):
-                known[node] = AbsoluteValue(*args)
-            else:
-                known[node] = node if is_unchanged else node.func(*args)
-        return known[node]
-
-    return visit(expression)  # ty:ignore[invalid-explicit-return]
+    return transform_nodes(expression, protect)  # ty:ignore[invalid-explicit-return]
 
 
 class _Program:
