@@ -28,23 +28,27 @@ def create_breit_wigner(s: sp.Expr, mass: sp.Expr, width: sp.Expr) -> sp.Expr:
     return mass * width / (mass**2 - s - sp.I * mass * width * sp.sqrt(s))
 
 
+EXPRESSIONS = [
+    sp.Abs(a * create_breit_wigner(y, b, c) + x) ** 2,
+    sp.Abs(a * x + sp.I * y),
+    (a + sp.I * x) ** 5 + (y + sp.I * x) ** -3,
+    sp.conjugate(a * x) * sp.re(x + sp.I * y) - sp.im(a * x * sp.I),
+    sp.exp(sp.I * a * y) * x,
+    sp.sqrt(x + sp.I * y) * a + sp.sin(a * x + sp.I),
+    sp.sqrt(-y) + a * sp.I,
+    sp.Piecewise((x + sp.I * y, y > 1), (a * y, True)),
+    (x * sp.I) * (a + sp.I * y) / (x - y * sp.I) ** 2,
+    a * b * x + sp.I * sp.cos(y),
+]
+
+
 def describe_create_function():
     @pytest.mark.parametrize("backend", BACKENDS)
     @pytest.mark.parametrize("dtype", ["complex128", "float64"])
     @pytest.mark.parametrize("parameter", [1.5, 1.5 - 0.5j])
     @pytest.mark.parametrize(
         "expression",
-        [
-            sp.Abs(a * create_breit_wigner(y, b, c) + x) ** 2,
-            sp.Abs(a * x + sp.I * y),
-            (a + sp.I * x) ** 5 + (y + sp.I * x) ** -3,
-            sp.conjugate(a * x) * sp.re(x + sp.I * y) - sp.im(a * x * sp.I),
-            sp.exp(sp.I * a * y) * x,
-            sp.sqrt(x + sp.I * y) * a + sp.sin(a * x + sp.I),
-            sp.sqrt(-y) + a * sp.I,
-            sp.Piecewise((x + sp.I * y, y > 1), (a * y, True)),
-            (x * sp.I) * (a + sp.I * y) / (x - y * sp.I) ** 2,
-        ],
+        EXPRESSIONS,
         ids=str,
     )
     def it_evaluates_the_same_without_optimization(
@@ -108,6 +112,13 @@ def describe_separate_constants():
         _, constants = separate_constants(expression, parameters)  # ty:ignore[invalid-argument-type]
         assert len(constants) == len(parameters) + 4
 
+    def it_keeps_free_symbols_in_functions_of_several_arguments():
+        expression = sp.atan2(a, x + y)
+        top_expression, constants = separate_constants(expression, {a})
+        ((symbol, constant),) = constants.items()
+        assert constant == x + y
+        assert top_expression == sp.atan2(a, symbol)
+
     @pytest.mark.parametrize("free", [{a}, {a, b}, {a, b, c}])
     @pytest.mark.parametrize("backend", BACKENDS)
     def it_does_not_change_the_result(backend: str, free: set):
@@ -128,6 +139,36 @@ def describe_separate_constants():
 
 
 def describe_split_complex_numbers():
+    @pytest.mark.parametrize(
+        "scalar_symbols", [(), (a, b, c)], ids=["arrays", "scalars"]
+    )
+    @pytest.mark.parametrize("complex_symbols", [(), (a,), (a, x)], ids=str)
+    @pytest.mark.parametrize("expression", EXPRESSIONS, ids=str)
+    def it_does_not_change_the_result(
+        expression: sp.Expr,
+        complex_symbols: tuple[sp.Symbol, ...],
+        scalar_symbols: tuple[sp.Symbol, ...],
+    ):
+        values = {
+            "a": 1.5 - 0.5j if a in complex_symbols else 1.5,
+            "b": 1.2,
+            "c": 0.3,
+            "x": np.array([0.5, 1.1, 2.3]) * (1 + 0.2j if x in complex_symbols else 1),
+            "y": np.array([0.7, 1.9, 3.1]),
+        }
+        assignments, result = split_complex_numbers(
+            expression, complex_symbols, scalar_symbols
+        )
+
+        def evaluate(expr: sp.Expr) -> np.ndarray:
+            with np.errstate(invalid="ignore"):
+                return create_function(expr, "numpy", use_cse=False)(values)
+
+        expected = evaluate(expression)
+        for symbol, definition in assignments:
+            values[str(symbol)] = evaluate(definition)
+        np.testing.assert_allclose(evaluate(result), expected, rtol=1e-12, atol=1e-14)
+
     def it_leaves_only_real_numbers_in_an_intensity():
         expression = sp.Abs(a * create_breit_wigner(x, b, c) + y * sp.I) ** 2
         assignments, result = split_complex_numbers(expression)
