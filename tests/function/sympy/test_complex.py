@@ -1,6 +1,4 @@
 # cspell:ignore errstate
-from __future__ import annotations
-
 import pickle  # ruff:ignore[suspicious-pickle-import]
 
 import numpy as np

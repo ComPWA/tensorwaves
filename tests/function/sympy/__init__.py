@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import sympy as sp
 
 BACKENDS = ["jax", "numba", "numpy", "tensorflow", "torch"]

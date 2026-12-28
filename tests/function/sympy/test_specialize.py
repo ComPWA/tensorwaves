@@ -1,6 +1,4 @@
 # ruff: file-ignore[suspicious-pickle-import, suspicious-pickle-usage]
-from __future__ import annotations
-
 import pickle
 
 import cloudpickle
