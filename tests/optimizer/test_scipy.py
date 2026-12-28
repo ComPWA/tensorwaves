@@ -63,6 +63,7 @@ def describe_ScipyMinimizer():
         with pytest.raises(TypeError, match="derivatives='gradient'"):
             ScipyMinimizer(use_analytic_gradient=True)  # ty:ignore[invalid-argument-type]
 
+    @pytest.mark.parametrize("backend", ["jax", "torch"])
     @pytest.mark.parametrize(
         "method",
         [
@@ -74,12 +75,12 @@ def describe_ScipyMinimizer():
             "trust-ncg",
         ],
     )
-    def it_uses_the_hessian(method: str):
+    def it_uses_the_hessian(backend: str, method: str):
         x, z, a = sp.symbols("x z a")
         function = create_parametrized_function(
             expression=sp.Abs(z * x + 1) ** 2 + a,
             parameters={z: 1 + 1j, a: 0.0},
-            backend="jax",
+            backend=backend,
         )
         domain = {"x": np.linspace(-1, 1, num=50)}
         observed_values = np.abs((2 + 0.5j) * domain["x"] + 1) ** 2 + 0.3

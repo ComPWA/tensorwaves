@@ -63,7 +63,9 @@ def describe_ParametrizedBackendFunction():
         results = function(test_data)
         np.testing.assert_array_almost_equal(results, expected_results, decimal=4)
 
-    @pytest.mark.parametrize("backend", ["jax", "numba", "numpy", "tensorflow"])
+    @pytest.mark.parametrize(
+        "backend", ["jax", "numba", "numpy", "tensorflow", "torch"]
+    )
     def it_broadcasts_scalar_values_in_the_input(backend: str):
         pytest.importorskip(backend)
         a, x, y = sp.symbols("a x y")

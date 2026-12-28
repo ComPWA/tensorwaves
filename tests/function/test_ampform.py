@@ -7,7 +7,9 @@ from tensorwaves.function.sympy import create_parametrized_function
 
 
 def describe_ComplexSqrt():
-    @pytest.mark.parametrize("backend", ["jax", "math", "numba", "numpy", "tensorflow"])
+    @pytest.mark.parametrize(
+        "backend", ["jax", "math", "numba", "numpy", "tensorflow", "torch"]
+    )
     def it_evaluates_like_the_numpy_complex_square_root(backend: str):
         import sympy as sp
         from ampform.sympy.math import ComplexSqrt
@@ -29,7 +31,7 @@ def describe_ComplexSqrt():
 
 
 def describe_SympyDataTransformer():
-    @pytest.mark.parametrize("backend", ["jax", "numpy", "tensorflow"])
+    @pytest.mark.parametrize("backend", ["jax", "numpy", "tensorflow", "torch"])
     def it_converts_four_momenta_to_helicity_angles(backend):
         import ampform
         import qrules
@@ -63,6 +65,6 @@ def describe_SympyDataTransformer():
         data = converter(data_momenta)
         for var_name in converter.functions:
             if var_name in {"phi_1^12", "theta_0", "theta_1^12"}:
-                assert np.isnan(data[var_name])
+                assert np.isnan(np.asarray(data[var_name]))
             else:
                 assert data[var_name] == 0

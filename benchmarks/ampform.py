@@ -164,7 +164,7 @@ class TestJPsiToGammaPiPi:
     }
 
     @pytest.mark.benchmark(group="data", min_rounds=1)
-    @pytest.mark.parametrize("backend", ["jax", "numpy", "tensorflow"])
+    @pytest.mark.parametrize("backend", ["jax", "numpy", "tensorflow", "torch"])
     @pytest.mark.parametrize("size", [10_000])
     def test_data(self, backend, benchmark, model, size):
         n_data = size
@@ -182,7 +182,7 @@ class TestJPsiToGammaPiPi:
             assert pytest.approx(data[i][:sample_size]) == expected
 
     @pytest.mark.benchmark(group="fit", min_rounds=1)
-    @pytest.mark.parametrize("backend", ["jax", "numba", "tensorflow"])
+    @pytest.mark.parametrize("backend", ["jax", "numba", "tensorflow", "torch"])
     @pytest.mark.parametrize("size", [10_000])
     def test_fit(self, backend, benchmark, model, size):
         n_data = size

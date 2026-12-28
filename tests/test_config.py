@@ -180,6 +180,10 @@ print(hasattr(tf.constant([1, 2]), "astype"))
                 {"tensorflow_precision": "float16"},
                 "tensorflow_precision must be 'float32', 'float64', or None",
             ),
+            (
+                {"torch_precision": "float16"},
+                "torch_precision must be 'float32', 'float64', or None",
+            ),
         ],
     )
     def it_rejects_an_unsupported_precision(argument: dict[str, Any], message: str):
@@ -222,6 +226,27 @@ print(tf.experimental.numpy.asarray([1.0]).dtype.name)
 """
         assert _run(code) == "float32"
 
+    @pytest.mark.parametrize(
+        argnames=("configuration", "expected"),
+        argvalues=[
+            ("", "torch.float64"),
+            ('configure(torch_precision="float32")', "torch.float32"),
+        ],
+    )
+    @pytest.mark.parametrize("import_first", [False, True])
+    def it_applies_the_torch_precision(
+        configuration: str, expected: str, import_first: bool
+    ):
+        code = f"""
+{"import torch" if import_first else ""}
+from tensorwaves import configure, initialize
+{configuration}
+initialize("torch")
+import torch
+print(torch.asarray(1.0).dtype)
+"""
+        assert _run(code) == expected
+
     def it_overrides_a_precision_set_through_jax():
         code = """
 import jax
@@ -236,7 +261,7 @@ print(jax.config.x64_enabled)
 
     @pytest.mark.parametrize(
         argnames=("backend", "extra"),
-        argvalues=[("jax", "jax"), ("tensorflow", "tf")],
+        argvalues=[("jax", "jax"), ("tensorflow", "tf"), ("torch", "torch")],
     )
     def it_suggests_the_extra_if_the_backend_is_missing(
         backend: Any, extra: str, monkeypatch: pytest.MonkeyPatch
@@ -247,7 +272,9 @@ print(jax.config.x64_enabled)
 
     def it_rejects_a_backend_without_configurable_precision():
         backend: Any = "numpy"
-        with pytest.raises(ValueError, match="'jax' or 'tensorflow', not 'numpy'"):
+        with pytest.raises(
+            ValueError, match="'jax', 'tensorflow', or 'torch', not 'numpy'"
+        ):
             initialize(backend)
 
 

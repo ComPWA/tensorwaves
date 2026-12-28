@@ -48,9 +48,12 @@ def create_function(
         the selected ``backend``. By default (`None`), functions are JIT-compiled if the
         backend supports JIT compilation. TensorFlow functions are compiled with XLA. By
         default, they run as a TensorFlow graph if XLA does not support them, while
-        `True` raises an error in that case. Use `False` for eager execution. Numba
-        functions are compiled for a single event and evaluated in a parallel loop over
-        all events. Functions that Numba cannot compile this way run with NumPy.
+        `True` raises an error in that case. Use `False` for eager execution. PyTorch
+        functions are only compiled if this argument is `True`, because
+        :func:`torch.compile` requires a C++ compiler at runtime and does not generate
+        code for complex numbers. Numba functions are compiled for a single event and
+        evaluated in a parallel loop over all events. Functions that Numba cannot
+        compile this way run with NumPy.
     :param max_complexity: See :ref:`usage/faster-lambdify:Specifying complexity` and
         :doc:`compwa-report:002/index`.
 
@@ -313,6 +316,19 @@ def lambdify(  # ruff:ignore[complex-structure, too-many-return-statements]
             use_cse=use_cse,
         )
 
+    def torch_lambdify() -> Callable:
+        from tensorwaves.function._torch import get_numpy_namespace
+
+        from ._printer import TorchPrinter, integer_power
+
+        return _sympy_lambdify(
+            expression,
+            symbols,
+            modules=[{**get_numpy_namespace(), "integer_power": integer_power}],
+            printer=TorchPrinter(),
+            use_cse=use_cse,
+        )
+
     jit_compile = get_jit_compile_decorator(backend, use_jit)
     modules = get_backend_modules(backend)
     if isinstance(backend, str):
@@ -322,6 +338,8 @@ def lambdify(  # ruff:ignore[complex-structure, too-many-return-statements]
             return numba_lambdify()
         if backend == "tensorflow":
             return jit_compile(tensorflow_lambdify())
+        if backend == "torch":
+            return jit_compile(torch_lambdify())
 
     if isinstance(backend, tuple):
         if any("jax" in x.__name__ for x in backend):

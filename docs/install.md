@@ -50,12 +50,15 @@ Optional dependencies can be installed as follows:
 ```shell
 pip install tensorwaves[pwa]  # installs tensorwaves with ampform
 pip install tensorwaves[jax,scipy,tf]
+pip install tensorwaves[scipy,torch]
 pip install tensorwaves[all]  # all runtime dependencies
 ```
 
 The `phsp` and `pwa` extras generate phase space samples with NumPy and do not install TensorFlow. To generate them with TensorFlow or JAX, install the `tf` or `jax` extra as well and select it with the `backend` argument of {class}`.PhaseSpaceGenerator` or {class}`.WeightedPhaseSpaceGenerator`.
 
-TensorFlow does not support Python 3.15 and higher yet, so on those versions the `tf` extra installs nothing and the TensorFlow backend is unavailable. Use NumPy, JAX, or Numba instead.
+TensorFlow does not support Python 3.15 and higher yet, so on those versions the `tf` extra installs nothing and the TensorFlow backend is unavailable. Use NumPy, JAX, Numba, or PyTorch instead.
+
+The `torch` extra installs [PyTorch](https://pytorch.org). On Linux, `pip` selects a version with CUDA libraries that take up several GB. If you do not need these, first install [a CPU-only version](https://pytorch.org/get-started/locally).
 
 <!-- cspell:ignore workqueue -->
 
@@ -65,7 +68,7 @@ Numba functions evaluate events in parallel. If you call them from several Pytho
 
 ## Backend precision
 
-TensorWaves uses 64-bit precision for JAX and TensorFlow by default. Configure 32-bit precision before creating backend arrays or TensorWaves functions with:
+TensorWaves uses 64-bit precision for JAX, TensorFlow, and PyTorch by default. Configure 32-bit precision before creating backend arrays or TensorWaves functions with:
 
 ```python
 import tensorwaves
@@ -73,14 +76,15 @@ import tensorwaves
 tensorwaves.configure(
     jax_precision="float32",
     tensorflow_precision="float32",
+    torch_precision="float32",
 )
 ```
 
-The two options are independent and can be specified separately.
+The options are independent and can be specified separately.
 
 Precision is a property of the backend, not of TensorWaves, so it applies from the moment it is set: arrays that were created earlier keep the dtype they were created with. A backend that has already been imported is reconfigured immediately, and one that has not is configured when TensorWaves first uses it. Calling {func}`tensorwaves.configure` right after your imports therefore covers both cases.
 
-TensorWaves also respects JAX's `JAX_ENABLE_X64` environment variable. An explicit call to {func}`tensorwaves.configure` takes precedence over it. Note that JAX itself only reads that variable when it is imported, whereas TensorWaves reads it when it first uses JAX. TensorFlow has no equivalent environment variable, so `tensorflow_precision` is the only way to select its precision.
+TensorWaves also respects JAX's `JAX_ENABLE_X64` environment variable. An explicit call to {func}`tensorwaves.configure` takes precedence over it. Note that JAX itself only reads that variable when it is imported, whereas TensorWaves reads it when it first uses JAX. TensorFlow and PyTorch have no equivalent environment variable, so `tensorflow_precision` and `torch_precision` are the only way to select their precision. For PyTorch, the precision is the default data type of the whole Python process (see {func}`torch.set_default_dtype`), so it also applies to neural networks that you create after TensorWaves has initialized PyTorch.
 
 Importing a backend does not apply this precision by itself. If you use a backend directly before TensorWaves does, call {func}`tensorwaves.initialize` first. Otherwise, JAX for instance creates 32-bit arrays by default:
 
@@ -101,6 +105,16 @@ The first initialization, whether explicit or automatic, overrides a precision s
 <!-- cspell:ignore cudnn dpkg jaxlib nvcc -->
 
 Computations are fastest on a [GPU](https://en.wikipedia.org/wiki/Graphics_processing_unit). To get JAX and TensorFlow to work with your graphics card, you need to install at least [CUDA Toolkit **11.2**](https://developer.nvidia.com/cuda-downloads) and [cuDNN **8.1**](https://developer.nvidia.com/cudnn).
+
+PyTorch wheels for Linux already contain the CUDA libraries, so they only require an NVIDIA driver. Unlike JAX and TensorFlow, PyTorch does not use the GPU by default. Select it before creating estimators with:
+
+```python
+import torch
+
+torch.set_default_device("cuda")
+```
+
+This applies to the whole Python process. Functions with `backend="torch"` then return tensors on the GPU, which have to be moved to the CPU with [`Tensor.cpu()`](https://docs.pytorch.org/docs/stable/generated/torch.Tensor.cpu.html) before they can be used with NumPy or Matplotlib.
 
 Below is an installation guide for installing TF and JAX with GPU support. These instructions may become outdated, so refer to [this TF page](https://www.tensorflow.org/install/gpu) and [these JAX instructions](https://docs.jax.dev/en/latest/installation.html#supported-platforms) if you run into trouble.
 

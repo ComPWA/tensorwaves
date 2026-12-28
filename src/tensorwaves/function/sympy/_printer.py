@@ -1,3 +1,4 @@
+# cspell:ignore doprint
 from __future__ import annotations
 
 import re
@@ -8,6 +9,8 @@ from sympy.printing.numpy import NumPyPrinter
 
 if TYPE_CHECKING:  # pragma: no cover
     from collections.abc import Callable, Iterable
+
+    from sympy.printing.printer import Printer
 
 
 def _replace_module(mapping: dict[str, str], old: str, new: str) -> dict[str, str]:
@@ -79,16 +82,59 @@ class NumbaPrinter(CustomNumPyPrinter):
         return f"({operator.join(self._print(arg) for arg in args)})"
 
     def _print_Min(self, expr: sp.Min) -> str:  # ruff:ignore[non-lowercase-function-name]
-        return self.__nest("minimum", expr.args)
+        return _nest_calls(self, "minimum", expr.args)
 
     def _print_Max(self, expr: sp.Max) -> str:  # ruff:ignore[non-lowercase-function-name]
-        return self.__nest("maximum", expr.args)
+        return _nest_calls(self, "maximum", expr.args)
 
-    def __nest(self, function: str, args: Iterable[sp.Basic]) -> str:
-        code, *remainder = map(self._print, args)
-        for arg in remainder:
-            code = f"{function}({code}, {arg})"
-        return code
+
+def _nest_calls(printer: Printer, function: str, args: Iterable[sp.Basic]) -> str:
+    """Print a call with any number of arguments as nested calls with two arguments."""
+    code, *remainder = map(printer._print, args)
+    for arg in remainder:
+        code = f"{function}({code}, {arg})"
+    return code
+
+
+class IntegerPowerPrinter(CustomNumPyPrinter):
+    def _print_Pow(self, expr: sp.Pow, rational: bool = False) -> str:  # ruff:ignore[non-lowercase-function-name]
+        """Print integer powers as multiplications.
+
+        TensorFlow and PyTorch otherwise compute powers of complex numbers with
+        logarithms and trigonometric functions, also if they are compiled.
+        """
+        exponent = _to_integer(expr.exp)
+        if exponent in {None, 0, 1}:
+            return super()._print_Pow(expr, rational=rational)
+        return f"integer_power({self._print(expr.base)}, {exponent})"
+
+
+class TorchPrinter(IntegerPowerPrinter):
+    """Print an expression for `tensorwaves.function._torch.get_numpy_namespace`."""
+
+    module_imports = {"torch": set()}
+    _module = "torch"
+
+    def doprint(self, expr: sp.Basic, assign_to: Any = None) -> str:
+        """Print permutations of axes as :meth:`torch.Tensor.permute`.
+
+        AmpForm prints them as :meth:`numpy.ndarray.transpose`, while the PyTorch method
+        with that name can only swap two axes.
+        """
+        code = super().doprint(expr, assign_to)
+        return code.replace(".transpose((", ".permute((")
+
+    def _print_And(self, expr: sp.And) -> str:  # ruff:ignore[non-lowercase-function-name]
+        return _nest_calls(self, "logical_and", expr.args)
+
+    def _print_Or(self, expr: sp.Or) -> str:  # ruff:ignore[non-lowercase-function-name]
+        return _nest_calls(self, "logical_or", expr.args)
+
+    def _print_Min(self, expr: sp.Min) -> str:  # ruff:ignore[non-lowercase-function-name]
+        return _nest_calls(self, "minimum", expr.args)
+
+    def _print_Max(self, expr: sp.Max) -> str:  # ruff:ignore[non-lowercase-function-name]
+        return _nest_calls(self, "maximum", expr.args)
 
 
 _T = TypeVar("_T")
@@ -133,7 +179,7 @@ def _forward_to_numpy_printer(
     "_RotationZMatrixImplementation",
     "_ZerosArray",
 ])
-class TensorflowPrinter(CustomNumPyPrinter):
+class TensorflowPrinter(IntegerPowerPrinter):
     module_imports = {"tensorflow.experimental": {"numpy as tnp"}}
     _module = "tnp"
 
@@ -142,17 +188,6 @@ class TensorflowPrinter(CustomNumPyPrinter):
         super().__init__()
         self.known_functions["ArraySize"] = "len"
         self.printmethod = "_tensorflow_code"
-
-    def _print_Pow(self, expr: sp.Pow, rational: bool = False) -> str:  # ruff:ignore[non-lowercase-function-name]
-        """Print integer powers as multiplications.
-
-        TensorFlow otherwise computes powers of complex numbers with logarithms and
-        trigonometric functions, also if they are compiled with XLA.
-        """
-        exponent = _to_integer(expr.exp)
-        if exponent in {None, 0, 1}:
-            return super()._print_Pow(expr, rational=rational)
-        return f"integer_power({self._print(expr.base)}, {exponent})"
 
 
 def _to_integer(exponent: sp.Basic) -> int | None:
