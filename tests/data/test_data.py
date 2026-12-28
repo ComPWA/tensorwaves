@@ -132,6 +132,27 @@ def describe_IntensityDistributionGenerator():
         assert pytest.approx(data["x"].mean(), abs=0.01) == 2 / 3
 
     @pytest.mark.tensorflow
+    @pytest.mark.parametrize(
+        "function_backend", ["jax", "numba", "numpy", "tensorflow", "torch"]
+    )
+    @pytest.mark.parametrize("rng_backend", ["jax", "numpy", "tensorflow"])
+    def it_accepts_intensities_with_a_complex_data_type(
+        rng_backend: Backend, function_backend: str
+    ):
+        import sympy as sp
+
+        x, y = sp.symbols("x y")
+        function = create_function(
+            (x + sp.I * y) * (x - sp.I * y), backend=function_backend, use_cse=False
+        )
+        generator = IntensityDistributionGenerator(
+            NumpyDomainGenerator({"x": (0.0, 1.0), "y": (0.0, 1.0)}), function
+        )
+        data = generator.generate(10_000, UniformRNG(seed=0, backend=rng_backend))
+        assert "complex" in str(function(data).dtype)
+        assert pytest.approx(np.asarray(data["x"]).mean(), abs=0.01) == 5 / 8
+
+    @pytest.mark.tensorflow
     @pytest.mark.parametrize("function_backend", ["jax", "numpy", "tensorflow", None])
     @pytest.mark.parametrize("phsp_backend", ["jax", "numpy", "tensorflow"])
     def it_only_keeps_arrays_of_the_same_backend(
