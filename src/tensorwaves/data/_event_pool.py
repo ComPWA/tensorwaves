@@ -24,16 +24,15 @@ if TYPE_CHECKING:
     from tensorwaves.interface import DataSample
 
 
-def create_event_pool(domain: DataSample, size: int, *, to_numpy: bool) -> EventPool:
-    """Create a pool that keeps the array type of the domain, unless ``to_numpy``."""
-    if not to_numpy:
-        array = next(iter(domain.values()))
-        jax = sys.modules.get("jax")
-        if jax is not None and isinstance(array, jax.Array):
-            return JAXEventPool(size)
-        tf = sys.modules.get("tensorflow")
-        if tf is not None and tf.is_tensor(array):
-            return TensorFlowEventPool()
+def create_event_pool(domain: DataSample, weights: Any, size: int) -> EventPool:
+    """Create a pool that keeps the array type if the domain and weights share it."""
+    arrays = [*domain.values(), weights]
+    jax = sys.modules.get("jax")
+    if jax is not None and all(isinstance(array, jax.Array) for array in arrays):
+        return JAXEventPool(size)
+    tf = sys.modules.get("tensorflow")
+    if tf is not None and all(tf.is_tensor(array) for array in arrays):
+        return TensorFlowEventPool()
     return NumpyEventPool()
 
 

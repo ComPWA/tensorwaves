@@ -15,7 +15,7 @@ from tensorwaves.interface import (
     RealNumberGenerator,
 )
 
-from ._data_sample import finalize_progress_bar
+from ._data_sample import finalize_progress_bar, to_numpy
 from ._event_pool import create_event_pool, get_maximum
 from .phasespace import PhaseSpaceGenerator as PhaseSpaceGenerator
 from .phasespace import WeightedPhaseSpaceGenerator as WeightedPhaseSpaceGenerator
@@ -66,16 +66,11 @@ class IntensityDistributionGenerator(DataGenerator):
         bunch_size: Size of a bunch that is generated during a hit-and-miss
             iteration.
 
-        to_numpy: Set to `False` to select the events on the device where they were
-            generated and to return them as arrays of the backend of the
-            ``domain_generator``. This avoids copies if the sample is used on the same
-            GPU, for instance in a fit. The backend has to be the same as that of the
-            functions that take the domain as input.
-
-    By default, the generated sample consists of NumPy arrays. If a
-    `.WeightedPhaseSpaceGenerator` has the same backend as the ``domain_transformer``,
-    or as the ``function`` if there is no transformer, its four-momenta stay on the GPU
-    and only the selected events are converted to NumPy.
+    If a `.PhaseSpaceGenerator` or `.WeightedPhaseSpaceGenerator` has the same backend
+    as the ``domain_transformer``, or as the ``function`` if there is no transformer,
+    the generated sample consists of arrays of that backend. The events then stay on the
+    GPU if there is one. If the backends differ or are unknown, the four-momenta are
+    converted to NumPy and the generated sample consists of NumPy arrays.
     """
 
     def __init__(
@@ -84,8 +79,6 @@ class IntensityDistributionGenerator(DataGenerator):
         function: Function[DataSample, FloatArray],
         domain_transformer: DataTransformer | None = None,
         bunch_size: int = 50_000,
-        *,
-        to_numpy: bool = True,
     ) -> None:
         self.__domain_generator = domain_generator
         if domain_transformer is not None:
@@ -94,22 +87,6 @@ class IntensityDistributionGenerator(DataGenerator):
             self.__domain_transformer = IdentityTransformer()
         self.__function = function
         self.__bunch_size = bunch_size
-        self.__to_numpy = to_numpy
-        if not to_numpy:
-            self.__check_backends()
-
-    def __check_backends(self) -> None:
-        generator_backend = getattr(self.__domain_generator, "backend", None)
-        input_backend = self.__get_input_backend()
-        if None in {generator_backend, input_backend}:
-            return
-        if generator_backend != input_backend:
-            msg = (
-                "Can only generate a sample without conversion to NumPy if the backends"
-                f' are the same, but the domain generator uses "{generator_backend}" and'
-                f' its output is passed to functions that use "{input_backend}"'
-            )
-            raise ValueError(msg)
 
     def generate(self, size: int, rng: RealNumberGenerator) -> DataSample:
         if size <= 0:
@@ -127,7 +104,7 @@ class IntensityDistributionGenerator(DataGenerator):
             bunch_max = get_maximum(intensities)
             random_intensities = rng(size=self.__bunch_size, max_value=bunch_max)
             if pool is None:
-                pool = create_event_pool(domain, size, to_numpy=self.__to_numpy)
+                pool = create_event_pool(domain, intensities, size)
             if bunch_max > current_max_intensity:
                 current_max_intensity = 1.05 * bunch_max
                 if len(pool) > 0:
@@ -148,16 +125,13 @@ class IntensityDistributionGenerator(DataGenerator):
     def __generate_domain(self, rng: RealNumberGenerator) -> DataSample:
         """Keep the domain on a GPU if the next function uses the same backend."""
         generator = self.__domain_generator
-        if not self.__to_numpy and isinstance(
-            generator, PhaseSpaceGenerator | WeightedPhaseSpaceGenerator
-        ):
-            return generator._generate_on_device(self.__bunch_size, rng)  # ruff:ignore[private-member-access]
+        domain = _generate_without_progress_bar(generator, self.__bunch_size, rng)
         if (
-            isinstance(generator, WeightedPhaseSpaceGenerator)
-            and generator.backend == self.__get_input_backend()
+            isinstance(generator, PhaseSpaceGenerator | WeightedPhaseSpaceGenerator)
+            and generator.backend != self.__get_input_backend()
         ):
-            return generator._generate_on_device(self.__bunch_size, rng)  # ruff:ignore[private-member-access]
-        return _generate_without_progress_bar(generator, self.__bunch_size, rng)
+            return {key: to_numpy(array) for key, array in domain.items()}
+        return domain
 
     def __get_input_backend(self) -> str | None:
         """Get the backend of the functions that take the domain as input."""
