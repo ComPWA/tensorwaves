@@ -145,6 +145,10 @@ def describe_fast_lambdify():
         else:
             # cspell:ignore lambdifygenerated
             repr_start = "<function _lambdifygenerated"
+            if use_cse and (backend != "tensorflow" or use_jit is False):
+                repr_start = (
+                    "<tensorwaves.function.sympy._specialize.SpecializedFunction"
+                )
         if backend == "jax" and use_jit is not False:
             repr_start = "<PjitFunction of " + repr_start
             # cspell:ignore Pjit

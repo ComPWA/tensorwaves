@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import itertools
 import logging
+from functools import partial
 from typing import TYPE_CHECKING, Any, TypeVar
 
 from tqdm.auto import tqdm
@@ -25,6 +26,7 @@ if TYPE_CHECKING:  # pragma: no cover
     from tensorwaves.interface import ParameterValue
 
     Symbolic = TypeVar("Symbolic", bound=sp.Basic)
+    _CSE = bool | Callable[[sp.Expr], tuple[list[tuple[sp.Symbol, sp.Expr]], sp.Expr]]
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -44,7 +46,10 @@ def create_function(
         become arguments to the resulting `.PositionalArgumentFunction`.
     :param backend: The computational backend in which to express the function.
     :param use_cse: Identify common sub-expressions in the function. This usually makes
-        the function faster and speeds up lambdification.
+        the function faster and speeds up lambdification. Complex numbers are also
+        written in terms of real numbers. The code is then generated when the function
+        is first called, because it depends on which arguments are complex and which are
+        scalar.
     :param use_jit: Decorate the numerical function with a Just-in-Time decorator for
         the selected ``backend``. By default (`None`), functions are JIT-compiled if the
         backend supports JIT compilation. TensorFlow functions are compiled with XLA. By
@@ -173,13 +178,16 @@ def _substitute_matrix_elements(expression: Symbolic) -> Symbolic:
     """
     import sympy as sp
 
-    return expression.xreplace({
+    from ._tree import find_free_symbols
+
+    replacements = {
         element: sp.Symbol(str(element), **element.assumptions0)
-        for matrix in expression.free_symbols
+        for matrix in find_free_symbols(expression)
         if isinstance(matrix, sp.MatrixSymbol)
         for row in matrix.as_explicit().tolist()
         for element in row
-    })
+    }
+    return expression.xreplace(replacements) if replacements else expression
 
 
 def _get_free_symbols(expression: sp.Basic) -> set[sp.Basic]:
@@ -195,7 +203,9 @@ def _get_free_symbols(expression: sp.Basic) -> set[sp.Basic]:
     """
     import sympy as sp
 
-    free_symbols = expression.free_symbols
+    from ._tree import find_free_symbols
+
+    free_symbols = find_free_symbols(expression)
     index_bases = {
         sp.Symbol(str(s.base), **s.assumptions0)
         for s in free_symbols
@@ -251,27 +261,29 @@ def lambdify(  # ruff:ignore[complex-structure, too-many-return-statements]
         :func:`~sympy.utilities.lambdify.lambdify`).
     :param use_jit: See :func:`create_function`.
     """
+    import sympy as sp
 
-    def jax_lambdify() -> Callable:
-        initialize("jax")
+    from ._specialize import SpecializedFunction
+    from ._tree import find_common_sub_expressions
+
+    if use_cse:
+        expression, symbols = _rename_symbols(expression, symbols)
+
+    def create(lambdify_with: Callable[[_CSE], Callable]) -> Callable:
+        if not use_cse:
+            return lambdify_with(False)
+        if not isinstance(expression, sp.Expr):
+            return lambdify_with(find_common_sub_expressions)
+        return SpecializedFunction(lambdify_with, symbols)
+
+    def jax_lambdify(cse: _CSE) -> Callable:
         from ._printer import JaxPrinter
 
-        return _sympy_lambdify(
-            expression,
-            symbols,
-            modules=modules,
-            printer=JaxPrinter(),
-            use_cse=use_cse,
-        )
+        return _sympy_lambdify(expression, symbols, modules, cse, JaxPrinter())
 
-    def numba_lambdify() -> Callable:
+    def numba_lambdify(cse: _CSE) -> Callable:
         def numpy_lambdify() -> Callable:
-            return _sympy_lambdify(
-                expression,
-                symbols,
-                use_cse=use_cse,
-                modules="numpy",
-            )
+            return _sympy_lambdify(expression, symbols, "numpy", cse)
 
         if use_jit is False:
             return numpy_lambdify()
@@ -288,7 +300,7 @@ def lambdify(  # ruff:ignore[complex-structure, too-many-return-statements]
             symbols,
             modules=[get_kernel_functions(), "numpy"],
             printer=NumbaPrinter(),
-            use_cse=use_cse,
+            cse=cse,
         )
         if not is_element_wise(kernel):
             return numpy_lambdify()
@@ -299,65 +311,66 @@ def lambdify(  # ruff:ignore[complex-structure, too-many-return-statements]
             create_fallback=numpy_lambdify,
         )
 
-    def tensorflow_lambdify() -> Callable:
+    def tensorflow_lambdify(cse: _CSE) -> Callable:
         try:
             tnp = _initialize_tensorflow().experimental.numpy
         except ImportError:  # pragma: no cover
             raise_missing_module_error("tensorflow", extras_require="tf")
         from ._printer import TensorflowPrinter, integer_power
 
+        functions = {
+            "imag": partial(_get_part, "imag", tnp.imag),
+            "integer_power": integer_power,
+            "len": _get_static_length,
+            "real": partial(_get_part, "real", tnp.real),
+        }
         return _sympy_lambdify(
             expression,
             symbols,
-            modules=[
-                {"integer_power": integer_power, "len": _get_static_length},
-                tnp,
-            ],
+            modules=[functions, tnp],
             printer=TensorflowPrinter(),
-            use_cse=use_cse,
+            cse=cse,
         )
 
-    def torch_lambdify() -> Callable:
+    def torch_lambdify(cse: _CSE) -> Callable:
         from tensorwaves.function._torch import get_numpy_namespace
 
         from ._printer import TorchPrinter, integer_power
 
-        return _sympy_lambdify(
+        function = _sympy_lambdify(
             expression,
             symbols,
             modules=[{**get_numpy_namespace(), "integer_power": integer_power}],
             printer=TorchPrinter(),
-            use_cse=use_cse,
+            cse=cse,
         )
+        return get_jit_compile_decorator("torch", use_jit)(function)
+
+    def default_lambdify(cse: _CSE) -> Callable:
+        return _sympy_lambdify(expression, symbols, get_backend_modules(backend), cse)
 
     jit_compile = get_jit_compile_decorator(backend, use_jit)
     modules = get_backend_modules(backend)
     if isinstance(backend, str):
         if backend == "jax":
-            return jit_compile(jax_lambdify())
+            return jit_compile(create(jax_lambdify))
         if backend == "numba":
-            return numba_lambdify()
+            return create(numba_lambdify)
         if backend == "tensorflow":
-            return jit_compile(tensorflow_lambdify())
+            return jit_compile(create(tensorflow_lambdify))
         if backend == "torch":
-            return jit_compile(torch_lambdify())
+            return create(torch_lambdify)
 
     if isinstance(backend, tuple):
         if any("jax" in x.__name__ for x in backend):
-            return jit_compile(jax_lambdify())
+            initialize("jax")
+            return jit_compile(create(jax_lambdify))
         if any("numba" in x.__name__ for x in backend):
-            return numba_lambdify()
+            return create(numba_lambdify)
         if any("tensorflow" in x.__name__ or "tf" in x.__name__ for x in backend):
-            return jit_compile(tensorflow_lambdify())
+            return jit_compile(create(tensorflow_lambdify))
 
-    return jit_compile(
-        _sympy_lambdify(
-            expression,
-            symbols,
-            modules=modules,
-            use_cse=use_cse,
-        )
-    )
+    return jit_compile(create(default_lambdify))
 
 
 def _get_static_length(array: Any) -> int:
@@ -365,34 +378,49 @@ def _get_static_length(array: Any) -> int:
     return array.shape[0]
 
 
+def _get_part(name: str, function: Callable, value: Any) -> Any:
+    """Keep the parts of Python numbers weakly typed, so that they can be single precision."""
+    return getattr(value, name) if isinstance(value, complex) else function(value)
+
+
+def _rename_symbols(
+    expression: sp.Expr, symbols: Sequence[sp.Basic]
+) -> tuple[sp.Expr, list[sp.Basic]]:
+    """Give the arguments names that are valid in Python and not used by bound symbols."""
+    import sympy as sp
+
+    from ._tree import find_bound_symbols, replace_symbols
+
+    bound_names = {str(symbol) for symbol in find_bound_symbols(expression)}
+    names = (f"z{i}" for i in itertools.count())
+    free_names = (name for name in names if name not in bound_names)
+    replacements = {
+        symbol: sp.Symbol(name, **symbol.assumptions0)
+        for symbol, name in zip(symbols, free_names, strict=False)
+    }
+    expression = replace_symbols(expression, replacements)  # ty:ignore[invalid-assignment]
+    return expression, [replacements[s] for s in symbols]
+
+
 def _sympy_lambdify(
     expression: sp.Expr,
     symbols: Sequence[sp.Basic],
     modules: str | tuple | dict | list,
-    use_cse: bool,
+    cse: _CSE,
     printer: Printer | None = None,
 ) -> Callable:
+    """Lambdify an expression, but let SymPy only see the result of ``cse``.
+
+    `~sympy.utilities.lambdify.lambdify` otherwise visits the original expression
+    several times, including all repetitions of its sub-expressions.
+    """
     import sympy as sp
 
-    from ._tree import find_bound_symbols, find_common_sub_expressions
-
-    if use_cse:
-        bound_names = {str(symbol) for symbol in find_bound_symbols(expression)}
-        names = (f"z{i}" for i in itertools.count())
-        free_names = (name for name in names if name not in bound_names)
-        dummy_replacements = {
-            symbol: sp.Symbol(name, **symbol.assumptions0)
-            for symbol, name in zip(symbols, free_names, strict=False)
-        }
-        expression = expression.xreplace(dummy_replacements)
-        symbols = [dummy_replacements[s] for s in symbols]
-    return sp.lambdify(
-        symbols,
-        expression,
-        cse=find_common_sub_expressions if use_cse else False,
-        modules=modules,
-        printer=printer,
-    )
+    if callable(cse) and isinstance(expression, sp.Expr):
+        replacements, reduced = cse(expression)
+        expression = sp.Tuple(reduced, *(value for _, value in replacements))  # ty:ignore[invalid-assignment]
+        cse = lambda _: (replacements, reduced)  # ruff:ignore[lambda-assignment]
+    return sp.lambdify(symbols, expression, modules=modules, printer=printer, cse=cse)
 
 
 def fast_lambdify(  # ruff:ignore[too-many-parameters]
@@ -440,8 +468,8 @@ def fast_lambdify(  # ruff:ignore[too-many-parameters]
             sub_expression, symbols, backend, use_cse=use_cse, use_jit=use_jit
         )
         sub_functions.append(sub_function)
-    if backend == "numba":
-        use_jit = False  # only the sub-functions operate element-wise
+    if backend in {"numba", "torch"}:
+        use_jit = False  # the sub-functions are compiled already
     jit_compile = get_jit_compile_decorator(backend, use_jit=use_jit)
 
     @jit_compile

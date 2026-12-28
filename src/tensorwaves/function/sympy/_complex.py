@@ -103,8 +103,8 @@ class _Parts(NamedTuple):
 
 def split_complex_numbers(
     expression: sp.Expr,
-    complex_symbols: Collection[sp.Symbol] = (),
-    scalar_symbols: Collection[sp.Symbol] = (),
+    complex_symbols: Collection[sp.Basic] = (),
+    scalar_symbols: Collection[sp.Basic] = (),
 ) -> tuple[list[tuple[sp.Symbol, sp.Expr]], sp.Expr]:
     """Find common sub-expressions and write them in terms of real numbers.
 
@@ -149,8 +149,8 @@ class _Program:
 
     def __init__(
         self,
-        complex_symbols: Collection[sp.Symbol],
-        scalar_symbols: Collection[sp.Symbol],
+        complex_symbols: Collection[sp.Basic],
+        scalar_symbols: Collection[sp.Basic],
         used_symbols: Collection[sp.Basic],
     ) -> None:
         self.__complex_symbols = set(complex_symbols)
