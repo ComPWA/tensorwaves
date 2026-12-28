@@ -164,7 +164,9 @@ def _estimate_cost(
     >>> _estimate_cost(a * x + b * y, {a, b}, complex_symbols={a})
     11.0
     """
-    dummies = {symbol: sp.Dummy(f"p{i}") for i, symbol in enumerate(scalar_symbols)}
+    # Common sub-expressions depend on the order of the symbols, so do not use that of a set
+    sorted_symbols = sorted(scalar_symbols, key=sp.default_sort_key)
+    dummies = {symbol: sp.Dummy(f"p{i}") for i, symbol in enumerate(sorted_symbols)}
     expression = replace_symbols(expression, dummies)  # ty:ignore[invalid-assignment]
     scalars = set(dummies.values())
     n_columns = len(expression.free_symbols - scalars)

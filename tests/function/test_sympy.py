@@ -12,6 +12,7 @@ from tensorwaves.function.sympy import (
     prepare_caching,
     split_expression,
 )
+from tensorwaves.function.sympy._caching import _estimate_cost
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -155,6 +156,12 @@ def describe_prepare_caching():
         m00, m11 = sp.Symbol("M[0, 0]"), sp.Symbol("M[1, 1]")
         assert cache_expression == a * m00 + f0
         assert transformer_expressions == {m00: m00, f0: sp.exp(m11)}
+
+
+def describe_estimate_cost():
+    def it_does_not_depend_on_the_order_of_the_symbols():
+        expression = a * b + a + b * x
+        assert _estimate_cost(expression, [a, b]) == _estimate_cost(expression, [b, a])
 
 
 def describe_split_expression():
