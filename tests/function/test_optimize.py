@@ -128,6 +128,31 @@ def describe_separate_constants():
         _, constants = separate_constants(expression, {a, b})
         assert {str(symbol) for symbol in constants} == {"f1_re", "f1_im"}
 
+    def it_does_not_separate_expressions_with_bound_symbols():
+        i = sp.Symbol("i")
+        free_sum = sp.Sum(a * x * i, (i, 1, 3))
+        constant_sum = sp.Sum(sp.sin(x * i), (i, 1, 3))
+        integral = sp.Integral(a * sp.sin(x * y), (y, 0, 1))
+        expression = free_sum + b * constant_sum + integral
+        top_expression, constants = separate_constants(expression, {a, b})
+        ((symbol, constant),) = constants.items()
+        assert constant == constant_sum
+        assert top_expression == free_sum + b * symbol + integral
+
+    def it_does_not_rename_bound_symbols():
+        f0 = sp.Symbol("f0")
+        free_sum = sp.Sum(a * f0, (f0, 1, 3))
+        top_expression, constants = separate_constants(
+            free_sum + b * sp.exp(sp.I * x), {a, b}
+        )
+        assert {str(symbol) for symbol in constants} == {"f1_re", "f1_im"}
+        assert free_sum in top_expression.args
+
+    def it_distinguishes_bound_symbols_from_free_symbols():
+        constant = sp.Sum(sp.sin(a * x), (a, 1, 3))
+        _, constants = separate_constants(a * constant, {a})
+        assert list(constants.values()) == [constant]
+
     @pytest.mark.parametrize("free", [{a}, {a, b}, {a, b, c}])
     @pytest.mark.parametrize("backend", BACKENDS)
     def it_does_not_change_the_result(backend: str, free: set):

@@ -229,6 +229,8 @@ def separate_constants(
        factor of :math:`P` instead.
     5. The arguments of other functions, such as :math:`\sin`, are rewritten separately.
        The function itself becomes a factor of :math:`P` if it depends on free symbols.
+       A node with bound symbols, such as `~sympy.concrete.summations.Sum`, is not
+       rewritten, but can be a constant as a whole.
     6. Terms with proportional constants are combined: :math:`P_1 K + P_2 (c K) = (P_1 +
        c P_2) K` for a number :math:`c`.
 
@@ -453,7 +455,7 @@ class _ConstantSeparator:
     def __rebuild(self, node: sp.Basic) -> sp.Basic:
         if self.__is_constant(node):
             return self.__substitute(node)
-        if not node.args or isinstance(node, sp.Indexed):
+        if not node.args or isinstance(node, sp.Indexed) or _binds_symbols(node):
             return node
         if isinstance(node, (sp.Add, sp.Mul)) and node.is_commutative:
             return self.__combine(self.__separate(node))
@@ -464,6 +466,13 @@ class _ConstantSeparator:
         if node not in self.__kinds:
             if node in self.__free_symbols:
                 kind = True, False, False
+            elif _binds_symbols(node):
+                symbols = node.free_symbols
+                kind = (
+                    not symbols.isdisjoint(self.__free_symbols),
+                    not symbols <= self.__free_symbols,
+                    node.has(sp.I),
+                )
             elif not node.args:
                 kind = False, isinstance(node, sp.Symbol), node is sp.I
             else:
@@ -575,6 +584,16 @@ class _ConstantSeparator:
         if self.__previous and len(self.__previous.numbers.get(constant, ())) == 1:
             return sp.Mul(sign, unit, self.__substitute(size * constant), term)  # ty:ignore[invalid-argument-type]
         return sp.Mul(number, self.__substitute(constant), term)  # ty:ignore[invalid-argument-type]
+
+
+def _binds_symbols(node: sp.Basic) -> bool:
+    """Whether a node defines symbols that have no meaning outside that node.
+
+    >>> i, x = sp.symbols("i x")
+    >>> _binds_symbols(sp.Sum(i * x, (i, 0, 2))), _binds_symbols(i * x)
+    (True, False)
+    """
+    return bool(getattr(node, "bound_symbols", ()))
 
 
 def _add_terms(terms: list[sp.Expr]) -> sp.Expr:
