@@ -453,7 +453,7 @@ class _ConstantSeparator:
         return self.__rebuilt[node]
 
     def __rebuild(self, node: sp.Basic) -> sp.Basic:
-        if self.__is_constant(node):
+        if self.__is_constant(node) and isinstance(node, sp.Expr):
             return self.__substitute(node)
         if not node.args or isinstance(node, sp.Indexed) or _binds_symbols(node):
             return node

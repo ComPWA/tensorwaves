@@ -153,6 +153,27 @@ def describe_separate_constants():
         _, constants = separate_constants(a * constant, {a})
         assert list(constants.values()) == [constant]
 
+    @pytest.mark.parametrize(
+        "expression",
+        [
+            sp.Piecewise((x * y, y > 1), (a * y, True)),
+            sp.Piecewise((a * x, x * y > 1), (sp.I * y, True)),
+            sp.Piecewise((x * y, (y > 1) & (x < 2)), (a * y, x + y > a), (x, True)),
+        ],
+        ids=str,
+    )
+    def it_supports_conditions(expression: sp.Expr):
+        parameters = {a: 1.2}
+        data = {"x": np.array([0.5, 1.1, 2.3]), "y": np.array([0.7, 1.9, 3.1])}
+        top_expression, transformers = prepare_caching(expression, parameters, {a})
+        columns = {
+            str(symbol): create_function(constant, "numpy")(data)
+            for symbol, constant in transformers.items()
+        }
+        result = create_function(top_expression, "numpy")({**columns, "a": 1.2})
+        expected = create_function(expression, "numpy", use_cse=False)
+        np.testing.assert_allclose(result, expected({**data, "a": 1.2}), rtol=1e-12)
+
     @pytest.mark.parametrize("free", [{a}, {a, b}, {a, b, c}])
     @pytest.mark.parametrize("backend", BACKENDS)
     def it_does_not_change_the_result(backend: str, free: set):
