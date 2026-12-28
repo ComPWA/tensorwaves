@@ -434,7 +434,13 @@ def split_expression(
     Replace nodes in the expression tree of a `sympy.Expr <sympy.core.expr.Expr>` that
     lie within a certain complexity range (see
     :meth:`~sympy.core.basic.Basic.count_ops`) with symbols and keep a mapping of each
-    to these symbols to the sub-expressions that they replaced.
+    to these symbols to the sub-expressions that they replaced. Equal sub-expressions
+    are replaced by the same symbol.
+
+    >>> import sympy as sp
+    >>> x, y = sp.symbols("x y")
+    >>> split_expression(y * sp.sin(x**2) + sp.cos(x**2), max_complexity=1)
+    (y*sin(f0) + cos(f0), {f0: x**2, y: y})
 
     .. seealso::
 
@@ -442,7 +448,13 @@ def split_expression(
     """
     import sympy as sp
 
-    i = 0
+    from ._tree import (
+        binds_symbols,
+        find_symbol_names,
+        generate_symbols,
+        visit_arguments,
+    )
+
     symbol_mapping: dict[sp.Basic, sp.Expr] = {}
     n_operations = sp.count_ops(expression)
     if max_complexity <= 0 or n_operations < max_complexity:
@@ -454,29 +466,34 @@ def split_expression(
         disable=not _use_progress_bar(),
     )
 
-    def recursive_split(sub_expression: sp.Basic) -> sp.Expr:
-        nonlocal i
-        for arg in sub_expression.args:
-            complexity = sp.count_ops(arg)
-            if min_complexity <= complexity <= max_complexity:
-                progress_bar.update(n=complexity)
-                symbol = sp.Symbol(f"f{i}")
-                i += 1
-                symbol_mapping[symbol] = arg  # ty:ignore[invalid-assignment]
-                sub_expression = sub_expression.xreplace({arg: symbol})
-            else:
-                new_arg = recursive_split(arg)
-                sub_expression = sub_expression.xreplace({arg: new_arg})
-        return sub_expression  # ty:ignore[invalid-explicit-return]
+    new_symbols = generate_symbols(find_symbol_names(expression))
+    known: dict[sp.Basic, sp.Basic] = {}
 
-    top_expression = recursive_split(expression)
+    def visit(node: sp.Basic) -> sp.Basic:
+        if node not in known:
+            known[node] = substitute(node)
+        return known[node]
+
+    def substitute(node: sp.Basic) -> sp.Basic:
+        complexity = sp.count_ops(node)
+        if min_complexity <= complexity <= max_complexity:
+            progress_bar.update(n=complexity)
+            symbol = next(new_symbols)
+            symbol_mapping[symbol] = node  # ty:ignore[invalid-assignment]
+            return symbol
+        return split_arguments(node)
+
+    def split_arguments(node: sp.Basic) -> sp.Basic:
+        return node if binds_symbols(node) else visit_arguments(node, visit)
+
+    top_expression = split_arguments(expression)
     free_symbols = _get_free_symbols(top_expression)
     remaining_symbols = free_symbols - set(symbol_mapping)
     symbol_mapping.update({s: s for s in remaining_symbols})  # ty:ignore[no-matching-overload]
     remainder = n_operations - progress_bar.n
     progress_bar.update(n=remainder)
     progress_bar.close()
-    return top_expression, symbol_mapping
+    return top_expression, symbol_mapping  # ty:ignore[invalid-explicit-return]
 
 
 def _use_progress_bar() -> bool:

@@ -7,6 +7,7 @@ only once.
 # cspell:ignore coeff
 from __future__ import annotations
 
+import itertools
 import math
 from collections import Counter
 from typing import TYPE_CHECKING
@@ -14,7 +15,7 @@ from typing import TYPE_CHECKING
 import sympy as sp
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Mapping, Sequence
+    from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 
 
 def replace_symbols(
@@ -34,14 +35,14 @@ def replace_symbols(
         if type(node)._xreplace is not sp.Basic._xreplace:  # ruff:ignore[private-member-access]
             result = node.xreplace(replacements)
         else:
-            result = _visit_arguments(node, visit)
+            result = visit_arguments(node, visit)
         results[node] = result
         return result
 
     return visit(expression)
 
 
-def _visit_arguments(node: sp.Basic, visit: Callable[[sp.Basic], sp.Basic]) -> sp.Basic:
+def visit_arguments(node: sp.Basic, visit: Callable[[sp.Basic], sp.Basic]) -> sp.Basic:
     """Apply a function to each argument and only rebuild the node if one changes."""
     args = [visit(arg) if isinstance(arg, sp.Basic) else arg for arg in node.args]
     is_unchanged = all(new is old for new, old in zip(args, node.args, strict=True))
@@ -68,7 +69,7 @@ def transform_nodes(
         if not node.args:
             return node
         if node not in known:
-            known[node] = transform(_visit_arguments(node, visit))
+            known[node] = transform(visit_arguments(node, visit))
         return known[node]
 
     return visit(expression)
@@ -121,6 +122,24 @@ def find_symbol_names(expression: sp.Basic) -> set[str]:
     return {node.name for node in nodes if isinstance(node, sp.Symbol)}
 
 
+def generate_symbols(used_names: Collection[str]) -> Iterator[sp.Symbol]:
+    """Generate symbols that can also be split into a real and an imaginary part.
+
+    Names are compared instead of symbols, because data columns are identified by name,
+    whatever the assumptions of the symbol.
+
+    >>> symbols = generate_symbols(used_names={"f0", "f2_re"})
+    >>> next(symbols)
+    f1
+    >>> next(symbols)
+    f3
+    """
+    for i in itertools.count():
+        name = f"f{i}"
+        if not {name, f"{name}_re", f"{name}_im"} & set(used_names):
+            yield sp.Symbol(name)
+
+
 def find_common_sub_expressions(
     expression: sp.Expr,
 ) -> tuple[list[tuple[sp.Symbol, sp.Expr]], sp.Expr]:
@@ -148,6 +167,18 @@ def find_bound_symbols(expression: sp.Basic) -> set[sp.Basic]:
         for node in _iterate_unique_nodes(expression)
         for symbol in getattr(node, "bound_symbols", ())
     }
+
+
+def binds_symbols(node: sp.Basic) -> bool:
+    """Whether a node defines symbols that have no meaning outside that node.
+
+    >>> i, x = sp.symbols("i x")
+    >>> binds_symbols(sp.Sum(i * x, (i, 0, 2)))
+    True
+    >>> binds_symbols(i * x)
+    False
+    """
+    return bool(getattr(node, "bound_symbols", ()))
 
 
 def _iterate_unique_nodes(expression: sp.Basic) -> Iterator[sp.Basic]:

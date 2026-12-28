@@ -170,3 +170,29 @@ def describe_split_expression():
         assert sub_expressions[f0] == a
         assert sub_expressions[f1] == x**z
         assert sub_expressions[f2] == 2 * y
+
+    def it_substitutes_equal_sub_expressions_by_one_symbol():
+        expression = sp.sin(x * y + x**2) + z * sp.cos(x * y + x**2)
+        top_expression, sub_expressions = split_expression(expression, max_complexity=3)
+        f0 = sp.Symbol("f0")
+        assert top_expression == sp.sin(f0) + z * sp.cos(f0)
+        assert sub_expressions == {f0: x * y + x**2, z: z}
+
+    def it_does_not_reuse_names_of_existing_symbols():
+        f0, f1 = sp.symbols("f0 f1")
+        top_expression, sub_expressions = split_expression(
+            f0 * sp.sin(x * y), max_complexity=1
+        )
+        assert top_expression == f0 * sp.sin(f1)
+        assert sub_expressions == {f0: f0, f1: x * y}
+
+    @pytest.mark.parametrize("max_complexity", [1, 2, 3, 5])
+    def it_does_not_split_expressions_with_bound_symbols(max_complexity: int):
+        i = sp.Symbol("i")
+        expression = x + sp.Sum(sp.sin(i * x) * y + i, (i, 1, 3))
+        function = create_function(expression, "numpy", max_complexity=max_complexity)
+        data = {"x": np.array([0.5, 1.0]), "y": np.array([0.3, 2.0])}
+        expected = data["x"] + sum(
+            np.sin(i * data["x"]) * data["y"] + i for i in range(1, 4)
+        )
+        np.testing.assert_allclose(function(data), expected)
