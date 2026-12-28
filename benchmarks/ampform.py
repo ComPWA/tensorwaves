@@ -93,6 +93,7 @@ def generate_data(
     phsp = phsp_generator.generate(
         phsp_sample_size, rng=TFUniformRealNumberGenerator(seed=0)
     )
+    phsp = {key: np.asarray(momenta) for key, momenta in phsp.items()}
 
     weighted_phsp_generator = WeightedPhaseSpaceGenerator(
         initial_state_mass, final_state_masses, backend="tensorflow"

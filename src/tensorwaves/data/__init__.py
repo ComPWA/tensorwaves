@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
 
 import numpy as np
 from tqdm.auto import tqdm
 
 from tensorwaves.interface import (
+    Array,
     DataGenerator,
     DataSample,
     DataTransformer,
@@ -17,12 +17,8 @@ from tensorwaves.interface import (
     RealNumberGenerator,
 )
 
-from ._data_sample import (
-    finalize_progress_bar,
-    get_number_of_events,
-    merge_events,
-    select_events,
-)
+from ._data_sample import finalize_progress_bar
+from ._event_pool import create_event_pool, get_maximum, get_real_part
 from .phasespace import PhaseSpaceGenerator as PhaseSpaceGenerator
 from .phasespace import WeightedPhaseSpaceGenerator as WeightedPhaseSpaceGenerator
 from .rng import JAXUniformRNG as JAXUniformRNG
@@ -71,6 +67,16 @@ class IntensityDistributionGenerator(DataGenerator):
 
         bunch_size: Size of a bunch that is generated during a hit-and-miss
             iteration.
+
+    If a `.PhaseSpaceGenerator` or `.WeightedPhaseSpaceGenerator` has the same backend
+    as the ``domain_transformer``, or as the ``function`` if there is no transformer,
+    the four-momenta are passed on as arrays of that backend. Otherwise, or if the
+    backends are unknown, they are first converted to NumPy.
+
+    The generated sample consists of JAX or TensorFlow arrays if both the four-momenta
+    and the intensities that the ``function`` returns are arrays of that backend. The
+    events then stay on the GPU if there is one. In all other cases, the generated
+    sample consists of NumPy arrays.
     """
 
     def __init__(
@@ -89,56 +95,74 @@ class IntensityDistributionGenerator(DataGenerator):
         self.__bunch_size = bunch_size
 
     def generate(self, size: int, rng: RealNumberGenerator) -> DataSample:
+        if size <= 0:
+            return {}
         progress_bar = tqdm(
             total=size,
             desc="Generating intensity-based sample",
             disable=_LOGGER.level > logging.WARNING,
         )
-        returned_data: DataSample = {}
+        pool = None
         current_max_intensity = 0.0
-        while get_number_of_events(returned_data) < size:
-            data_bunch, bunch_max = self._generate_bunch(rng)
+        while pool is None or len(pool) < size:
+            domain = self.__generate_domain(rng)
+            intensities = get_real_part(
+                self.__function(self.__domain_transformer(domain))
+            )
+            bunch_max = get_maximum(intensities)
+            if pool is None:
+                pool = create_event_pool(domain, intensities, size)
             if bunch_max > current_max_intensity:
                 current_max_intensity = 1.05 * bunch_max
-                if get_number_of_events(returned_data) > 0:
+                if len(pool) > 0:
                     _LOGGER.info(
                         f"Processed bunch maximum of {bunch_max} is over"
                         f" current maximum {current_max_intensity}. Restarting"
                         " generation!"
                     )
-                    returned_data = {}
+                    pool.clear()
                     # reset progress bar
                     progress_bar.update(n=-progress_bar.n)
                     continue
-            if returned_data:
-                returned_data = merge_events(returned_data, data_bunch)
-            else:
-                returned_data = data_bunch
-            progress_bar.update(n=get_number_of_events(returned_data) - progress_bar.n)
+            random_intensities = rng(
+                size=self.__bunch_size, max_value=current_max_intensity
+            )
+            pool.add(domain, random_intensities, domain.get("weights", 1), intensities)
+            progress_bar.update(n=len(pool) - progress_bar.n)
         finalize_progress_bar(progress_bar)
-        return select_events(returned_data, selector=slice(None, size))
+        return pool.get_events(size)
 
-    def _generate_bunch(self, rng: RealNumberGenerator) -> tuple[DataSample, float]:
-        domain = _generate_without_progress_bar(
-            self.__domain_generator, self.__bunch_size, rng
-        )
-        transformed_domain = self.__domain_transformer(domain)
-        computed_intensities = _to_numpy(self.__function(transformed_domain))
-        max_intensity = float(np.max(computed_intensities))
-        random_intensities = rng(size=self.__bunch_size, max_value=max_intensity)
-        weights = domain.get("weights", 1)
-        hit_and_miss_sample = select_events(
-            domain,
-            selector=weights * computed_intensities > random_intensities,
-        )
-        return hit_and_miss_sample, max_intensity
+    def __generate_domain(self, rng: RealNumberGenerator) -> DataSample:
+        """Keep the domain on a GPU if the next function uses the same backend."""
+        generator = self.__domain_generator
+        domain = _generate_without_progress_bar(generator, self.__bunch_size, rng)
+        if (
+            isinstance(generator, PhaseSpaceGenerator | WeightedPhaseSpaceGenerator)
+            and generator.backend != self.__get_input_backend()
+        ):
+            return {key: _to_writable_columns(array) for key, array in domain.items()}
+        return domain
+
+    def __get_input_backend(self) -> str | None:
+        """Get the backend of the functions that take the domain as input."""
+        transformer = self.__domain_transformer
+        if isinstance(transformer, IdentityTransformer):
+            return getattr(self.__function, "backend", None)
+        if isinstance(transformer, SympyDataTransformer):
+            functions = transformer.functions.values()
+            backends = {getattr(function, "backend", None) for function in functions}
+            if len(backends) == 1:
+                return backends.pop()
+        return None
 
 
-def _to_numpy(array: Any) -> np.ndarray:
-    """Convert to NumPy, also if a PyTorch tensor is on a GPU or requires a gradient."""
-    if hasattr(array, "detach"):
-        array = array.detach().cpu()
-    return np.asarray(array)
+def _to_writable_columns(array: Array) -> np.ndarray:
+    """Copy to a NumPy array that PyTorch can use without copying it for each function.
+
+    JAX and TensorFlow expose their memory as read-only NumPy arrays, which PyTorch
+    cannot share. Column-major order keeps each four-momentum component contiguous.
+    """
+    return np.array(array, order="F")
 
 
 def _generate_without_progress_bar(

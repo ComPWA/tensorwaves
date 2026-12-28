@@ -11,12 +11,8 @@ from tqdm.auto import tqdm
 from tensorwaves.function._backend import raise_missing_module_error
 from tensorwaves.interface import DataGenerator, DataSample, RealNumberGenerator
 
-from ._data_sample import (
-    finalize_progress_bar,
-    get_number_of_events,
-    merge_events,
-    select_events,
-)
+from ._data_sample import finalize_progress_bar
+from ._event_pool import create_event_pool, get_maximum
 from .rng import NumpyUniformRNG, TFUniformRealNumberGenerator, UniformRNG
 
 if TYPE_CHECKING:
@@ -54,7 +50,8 @@ class PhaseSpaceGenerator(DataGenerator):
         `.IntensityDistributionGenerator`. The generated distribution stays the same,
         but the events differ from those that are generated without this option for the
         same seed. See :doc:`/amplitude-analysis/phase-space`.
-    :param backend: Computational backend used by `WeightedPhaseSpaceGenerator`.
+    :param backend: Computational backend used by `WeightedPhaseSpaceGenerator`. The
+        generated arrays are arrays of this backend, which can be on a GPU.
     """
 
     def __init__(
@@ -74,6 +71,10 @@ class PhaseSpaceGenerator(DataGenerator):
         # https://github.com/ComPWA/tensorwaves/issues/395
         self.show_progress = True
 
+    @property
+    def backend(self) -> Backend:
+        return self.__phsp_generator.backend
+
     def generate(self, size: int, rng: RealNumberGenerator) -> DataSample:
         r"""Generate a `.DataSample` of phase space four-momenta.
 
@@ -85,45 +86,37 @@ class PhaseSpaceGenerator(DataGenerator):
             :ref:`amplitude-analysis:2.1 Generate phase space sample` and
             :doc:`/amplitude-analysis/phase-space`
         """
+        if size <= 0:
+            return {}
         progress_bar = tqdm(
             total=size,
             desc="Generating phase space sample",
             disable=not self.show_progress or _LOGGER.level > logging.WARNING,
         )
-        momentum_pool: DataSample = {}
-        max_weight = 0.0
-        while get_number_of_events(momentum_pool) < size:
+        pool = None
+        max_weight = 0.0 if self.__adaptive_max_weight else _MAX_PHASESPACE_WEIGHT
+        while pool is None or len(pool) < size:
             phsp_momenta = self.__phsp_generator.generate(self.__bunch_size, rng)
-            weights = phsp_momenta.get("weights")
-            if weights is None:
-                msg = (
-                    "DataSample returned by"
-                    f" {type(self.__phsp_generator).__name__} doesn't contain"
-                    ' "weights"'
-                )
-                raise ValueError(msg)
+            weights = phsp_momenta.pop("weights")
+            if pool is None:
+                pool = create_event_pool(phsp_momenta, weights, size)
             if self.__adaptive_max_weight:
-                bunch_max = float(np.max(weights))
+                bunch_max = get_maximum(weights)
                 if bunch_max > max_weight:
                     max_weight = min(1.05 * bunch_max, _MAX_PHASESPACE_WEIGHT)
-                    if get_number_of_events(momentum_pool) > 0:
+                    if len(pool) > 0:
                         _LOGGER.info(
                             f"Bunch maximum weight {bunch_max} exceeds the estimated"
                             " maximum weight. Restarting generation!"
                         )
-                        momentum_pool = {}
+                        pool.clear()
                         progress_bar.update(n=-progress_bar.n)
-                hit_and_miss_randoms = rng(self.__bunch_size, max_value=max_weight)
-            else:
-                hit_and_miss_randoms = rng(self.__bunch_size)
-            bunch = select_events(phsp_momenta, selector=weights > hit_and_miss_randoms)
-            momentum_pool = merge_events(momentum_pool, bunch)
-            progress_bar.update(n=get_number_of_events(bunch))
+            pool.add(
+                phsp_momenta, rng(self.__bunch_size, max_value=max_weight), weights
+            )
+            progress_bar.update(n=len(pool) - progress_bar.n)
         finalize_progress_bar(progress_bar)
-        phsp = select_events(momentum_pool, selector=slice(None, size))
-        if len(phsp) != 0:
-            del phsp["weights"]
-        return phsp
+        return pool.get_events(size)
 
 
 class WeightedPhaseSpaceGenerator(DataGenerator):
@@ -134,9 +127,10 @@ class WeightedPhaseSpaceGenerator(DataGenerator):
     :param initial_state_mass: Mass of the decaying state.
     :param final_state_masses: Masses keyed by final-state ID.
     :param backend: Computational backend used to generate the sample. The
-        ``tensorflow`` and ``jax`` backends require the ``tf`` and ``jax`` extras.
-        Generated arrays are always NumPy arrays. Any `.RealNumberGenerator` can be
-        used. A foreign stream supplies a seed, keeping samples reproducible.
+        ``tensorflow`` and ``jax`` backends require the ``tf`` and ``jax`` extras. Any
+        `.RealNumberGenerator` can be used. A foreign stream supplies a seed, keeping
+        samples reproducible. Generated arrays are arrays of this backend, which can be
+        on a GPU.
 
     .. seealso::
 
@@ -164,6 +158,10 @@ class WeightedPhaseSpaceGenerator(DataGenerator):
             names=list(map(str, sorted_ids)),
         )
 
+    @property
+    def backend(self) -> Backend:
+        return self.__backend
+
     def generate(self, size: int, rng: RealNumberGenerator) -> DataSample:
         r"""Generate a `.DataSample` of phase space four-momenta with weights.
 
@@ -172,17 +170,16 @@ class WeightedPhaseSpaceGenerator(DataGenerator):
             of weights. The four-momenta are arrays of shape :math:`n \times 4`.
         """
         _activate_backend(self.__backend)
+        from phasespace.backend import array_api  # ruff:ignore[import-outside-top-level]
+
         weights, particles = self.__phsp_gen.generate(
             n_events=size, seed=_get_seed(rng, self.__backend)
         )
         phsp_momenta = {
-            f"p{label}": np.asarray(momenta)[:, [3, 0, 1, 2]]
+            f"p{label}": array_api.take(momenta, np.array([3, 0, 1, 2]), axis=1)
             for label, momenta in particles.items()
         }
-        return {
-            "weights": np.asarray(weights),
-            **phsp_momenta,
-        }
+        return {"weights": weights, **phsp_momenta}
 
 
 def _activate_backend(backend: Backend) -> None:
