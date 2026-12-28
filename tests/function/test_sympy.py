@@ -45,6 +45,20 @@ def describe_create_function():
         func = create_function(expr, backend=backend)
         assert func.argument_order == ("M[0, 0]", "M[1, 1]")
 
+    @pytest.mark.parametrize("factor", [1, sp.I])
+    @pytest.mark.parametrize(
+        "backend", ["jax", "numba", "numpy", "tensorflow", "torch"]
+    )
+    def it_accepts_equal_conditions_in_several_piecewise_functions(
+        backend: str, factor: sp.Expr
+    ):
+        piecewise1 = sp.Piecewise((x, x > 1), (y, True))
+        piecewise2 = sp.Piecewise((y**2, x > 1), (x**2, True))
+        function = create_function(piecewise1 + factor * piecewise2, backend)
+        data = {"x": np.array([0.5, 2.0]), "y": np.array([3.0, 4.0])}
+        expected = np.array([3.0, 2.0]) + complex(factor) * np.array([0.25, 16.0])
+        assert pytest.approx(np.asarray(function(data))) == expected
+
 
 def describe_fast_lambdify():
     @pytest.mark.parametrize("backend", ["jax", "math", "numpy", "tensorflow", "torch"])

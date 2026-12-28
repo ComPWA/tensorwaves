@@ -4,7 +4,7 @@ Large expressions contain many equal nodes. The functions in this module visit t
 only once.
 """
 
-# cspell:ignore coeff
+# cspell:ignore boolalg coeff
 from __future__ import annotations
 
 import itertools
@@ -13,6 +13,7 @@ from collections import Counter
 from typing import TYPE_CHECKING
 
 import sympy as sp
+from sympy.logic.boolalg import Boolean
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
@@ -151,8 +152,28 @@ def find_common_sub_expressions(
     >>> i, x = sp.symbols("i x")
     >>> find_common_sub_expressions(sp.Sum(sp.sin(i * x) ** sp.sin(i * x), (i, 1, 3)))
     ([], Sum(sin(i*x)**sin(i*x), (i, 1, 3)))
+
+    Conditions stay in place, because `~sympy.functions.elementary.piecewise.Piecewise`
+    does not accept a symbol for a number as condition.
+
+    >>> y = sp.Symbol("y")
+    >>> a = sp.Piecewise((x, x > 0), (y, True))
+    >>> b = sp.Piecewise((y, x > 0), (x, True))
+    >>> find_common_sub_expressions(a * b)
+    ([], Piecewise((x, x > 0), (y, True))*Piecewise((y, x > 0), (x, True)))
     """
-    return sp.cse(expression, ignore=find_bound_symbols(expression), list=False)
+    sub_expressions, reduced = sp.cse(
+        expression, ignore=find_bound_symbols(expression), list=False
+    )
+    conditions: dict[sp.Basic, sp.Basic] = {}
+    numbers: list[tuple[sp.Symbol, sp.Expr]] = []
+    for symbol, sub_expression in sub_expressions:
+        node = sub_expression.xreplace(conditions)
+        if isinstance(node, Boolean | sp.Tuple):
+            conditions[symbol] = node
+        else:
+            numbers.append((symbol, node))
+    return numbers, reduced.xreplace(conditions)
 
 
 def find_bound_symbols(expression: sp.Basic) -> set[sp.Basic]:
