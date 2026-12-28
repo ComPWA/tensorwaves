@@ -13,6 +13,7 @@ from tensorwaves.estimator import (
     gradient_creator,
     jacobian_creator,
 )
+from tensorwaves.function._backend import find_function
 from tensorwaves.function._torch import CompiledFunction, array, asarray, create_hessian
 from tensorwaves.function.sympy import create_function, create_parametrized_function
 
@@ -78,6 +79,18 @@ def describe_jacobian_creator():
         )
         expected = values**2 * np.exp(0.5)
         np.testing.assert_allclose(jacobian({"y": 0.5})["y"], expected)
+
+
+def describe_find_function():
+    @pytest.mark.parametrize("name", ["mean", "sum"])
+    def it_reduces_numpy_arrays(name: str):
+        values = np.array([[1.0, 2.0], [3.0, 5.0]])
+        torch_function = find_function(name, "torch")
+        numpy_function = find_function(name, "numpy")
+        assert torch_function(values).item() == numpy_function(values)
+        np.testing.assert_allclose(
+            torch_function(values, axis=-1), numpy_function(values, axis=-1)
+        )
 
 
 def describe_inference_mode():

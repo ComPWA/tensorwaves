@@ -106,12 +106,12 @@ def get_numpy_namespace() -> dict[str, Any]:
         "einsum": _einsum,
         "inf": math.inf,
         "linspace": torch.linspace,
-        "mean": torch.mean,
+        "mean": accept_arrays(torch.mean),
         "nan": math.nan,
         "ones": torch.ones,
         "pi": math.pi,
         "select": _select,
-        "sum": torch.sum,
+        "sum": accept_arrays(torch.sum),
         "zeros": torch.zeros,
     }
 
