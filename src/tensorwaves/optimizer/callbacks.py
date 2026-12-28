@@ -32,7 +32,9 @@ class Loadable(ABC):
 class Callback(ABC):
     """Interface for callbacks such as `.CSVSummary`.
 
-    .. seealso:: :ref:`usage/basics:Callbacks`
+    .. seealso::
+
+        :ref:`usage/basics:Callbacks`
     """
 
     @abstractmethod
@@ -101,12 +103,11 @@ class CallbackList(Callback):  # ruff:ignore[eq-without-hash]
 class RichProgressBar(Callback):
     """Display a `rich` progress bar during optimization.
 
-    Args:
-        *columns: The :ref:`columns <rich:columns>` to display in the progress bar. If
-            not provided, a default set of columns will be used.
-        **progress_kwargs: Keyword arguments forwarded to `rich.progress.Progress`.
-        total: The expected total number of function calls to be made during
-            optimization in order to get a time estimate.
+    :param columns: The :ref:`columns <rich:columns>` to display in the progress bar. If
+        not provided, a default set of columns will be used.
+    :param progress_kwargs: Keyword arguments forwarded to `rich.progress.Progress`.
+    :param total: The expected total number of function calls to be made during
+        optimization in order to get a time estimate.
     """
 
     def __init__(
@@ -173,8 +174,8 @@ class RichProgressBar(Callback):
 class TqdmProgressBar(Callback):
     """Display a ``tqdm`` progress bar during optimization.
 
-    Args:
-        **tqdm_kwargs: Keyword arguments forwarded to `tqdm <https://tqdm.github.io/docs/tqdm>`_.
+    :param tqdm_kwargs: Keyword arguments forwarded to `tqdm
+        <https://tqdm.github.io/docs/tqdm/>`_.
     """
 
     def __init__(self, **tqdm_kwargs: Any) -> None:
@@ -243,7 +244,7 @@ class CSVSummary(Callback, Loadable):
         if self.__iteration_step_size > 0:
             self.__latest_iteration = 0
         _close_stream(self.__stream)
-        self.__stream = open(self.__filename, "w", newline="")  # ruff:ignore[open-file-with-context-handler]
+        self.__stream = open(self.__filename, "w", newline="")  # ruff:ignore[open-file-without-context-manager]
         self.__writer = csv.DictWriter(
             self.__stream,
             fieldnames=list(self.__log_to_rowdict(logs)),
@@ -396,11 +397,12 @@ class TFSummary(Callback):
 class YAMLSummary(Callback, Loadable):
     """Write current fit parameters and the estimator value to a YAML file.
 
-    Arguments:
-        filename: The name of output YAML file to write the logs to.
-        step_size: The number of function calls between each log entry.
-        git_friendly: If `True`, entries that are differ per run in reproducible fits,
-            such as :code:`time`, are omitted from the log.
+    Complex-valued parameters are written as Python-like strings, such as ``1+2j``.
+
+    :param filename: The name of output YAML file to write the logs to.
+    :param step_size: The number of function calls between each log entry.
+    :param git_friendly: If `True`, entries that are differ per run in reproducible
+        fits, such as ``time``, are omitted from the log.
     """
 
     def __init__(
@@ -419,7 +421,7 @@ class YAMLSummary(Callback, Loadable):
 
     def on_optimize_start(self, logs: dict[str, Any] | None = None) -> None:
         _close_stream(self.__stream)
-        self.__stream = open(self.__filename, "w")  # ruff:ignore[open-file-with-context-handler]
+        self.__stream = open(self.__filename, "w")  # ruff:ignore[open-file-without-context-manager]
 
     def on_optimize_end(self, logs: dict[str, Any] | None = None) -> None:
         if logs is None:
@@ -461,8 +463,11 @@ class YAMLSummary(Callback, Loadable):
     @staticmethod
     def load_latest_parameters(filename: Path | str) -> dict:
         with open(filename) as stream:
-            fit_stats = yaml.load(stream, Loader=yaml.Loader)  # ruff:ignore[unsafe-yaml-load]
-        return fit_stats["parameters"]
+            fit_stats = yaml.load(stream, Loader=_SummaryLoader)  # ruff:ignore[unsafe-yaml-load]
+        return {
+            name: _parse_number(value) if isinstance(value, str) else value
+            for name, value in fit_stats["parameters"].items()
+        }
 
 
 def _cast_value(value: Any) -> ParameterValue:
@@ -472,9 +477,40 @@ def _cast_value(value: Any) -> ParameterValue:
     return float(value)
 
 
+def _parse_number(value: str) -> ParameterValue:
+    """Convert a string to a real number if possible and to a complex one otherwise.
+
+    >>> _parse_number("1e-7")
+    1e-07
+    >>> _parse_number("1.5-2j")
+    (1.5-2j)
+    """
+    try:
+        return float(value)
+    except ValueError:
+        return complex(value)
+
+
+class _SummaryLoader(yaml.SafeLoader):
+    """Safe loader that also reads the complex tag from TensorWaves v0.5 and older."""
+
+
+_SummaryLoader.add_constructor(
+    tag="tag:yaml.org,2002:python/complex",
+    constructor=lambda loader, node: complex(loader.construct_scalar(node)),
+)
+
+
 class _IncreasedIndent(yaml.Dumper):
     def increase_indent(self, flow: bool = False, indentless: bool = False) -> None:
         return super().increase_indent(flow, False)
+
+
+def _represent_complex(dumper: yaml.Dumper, value: complex) -> yaml.ScalarNode:
+    return dumper.represent_str(str(value).strip("()"))
+
+
+_IncreasedIndent.add_representer(complex, _represent_complex)
 
 
 def _close_stream(stream: IO | None) -> None:

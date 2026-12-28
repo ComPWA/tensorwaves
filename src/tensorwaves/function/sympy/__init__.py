@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 from tqdm.auto import tqdm
 
-from tensorwaves.config import _initialize_jax, _initialize_tensorflow
+from tensorwaves.config import _initialize_tensorflow, initialize
 from tensorwaves.function import ParametrizedBackendFunction, PositionalArgumentFunction
 from tensorwaves.function._backend import (
     get_backend_modules,
@@ -38,18 +38,21 @@ def create_function(
 ) -> PositionalArgumentFunction:
     """Convert a SymPy expression to a computational function.
 
-    Args:
-        expression: The SymPy expression that you want to
-            `~sympy.utilities.lambdify.lambdify`. Its `~sympy.core.basic.Basic.free_symbols`
-            become arguments to the resulting `.PositionalArgumentFunction`.
-        backend: The computational backend in which to express the function.
-        use_cse: Identify common sub-expressions in the function. This usually makes the
-            function faster and speeds up lambdification.
-        use_jit: Decorate the numerical function with a Just-in-Time decorator for the
-            selected :code:`backend`. By default (`None`), functions are JIT-compiled if
-            the backend supports JIT compilation.
-        max_complexity: See :ref:`usage/faster-lambdify:Specifying complexity` and
-            :doc:`compwa-report:002/index`.
+    :param expression: The SymPy expression that you want to
+        `~sympy.utilities.lambdify.lambdify`. Its `~sympy.core.basic.Basic.free_symbols`
+        become arguments to the resulting `.PositionalArgumentFunction`.
+    :param backend: The computational backend in which to express the function.
+    :param use_cse: Identify common sub-expressions in the function. This usually makes
+        the function faster and speeds up lambdification.
+    :param use_jit: Decorate the numerical function with a Just-in-Time decorator for
+        the selected ``backend``. By default (`None`), functions are JIT-compiled if the
+        backend supports JIT compilation. TensorFlow functions are compiled with XLA. By
+        default, they run as a TensorFlow graph if XLA does not support them, while
+        `True` raises an error in that case. Use `False` for eager execution. Numba
+        functions are compiled for a single event and evaluated in a parallel loop over
+        all events. Functions that Numba cannot compile this way run with NumPy.
+    :param max_complexity: See :ref:`usage/faster-lambdify:Specifying complexity` and
+        :doc:`compwa-report:002/index`.
 
     Example:
         >>> import numpy as np
@@ -77,10 +80,11 @@ def create_function(
     return PositionalArgumentFunction(
         function=lambdified_function,
         argument_order=tuple(map(str, sorted_symbols)),
+        backend=backend,
     )
 
 
-def create_parametrized_function(  # ruff:ignore[too-many-arguments]
+def create_parametrized_function(  # ruff:ignore[too-many-parameters]
     expression: sp.Expr,
     parameters: Mapping[sp.Basic, ParameterValue],
     backend: str,
@@ -94,17 +98,14 @@ def create_parametrized_function(  # ruff:ignore[too-many-arguments]
     This is an extended version of :func:`create_function`, which allows one to identify
     certain symbols in the expression as parameters.
 
-    Args:
-        expression: See :func:`create_function`.
-        parameters: The symbols in the expression that are be identified as
-            `~.ParametrizedFunction.parameters` in the returned
-            `.ParametrizedBackendFunction`.
-        backend: See :func:`create_function`.
-        use_cse: See :func:`create_function`.
-        use_jit: Decorate the numerical function with a Just-in-Time decorator for the
-            selected :code:`backend`. By default (`None`), functions are JIT-compiled if
-            the backend supports JIT compilation.
-        max_complexity: See :func:`create_function`.
+    :param expression: See :func:`create_function`.
+    :param parameters: The symbols in the expression that are be identified as
+        `~.ParametrizedFunction.parameters` in the returned
+        `.ParametrizedBackendFunction`.
+    :param backend: See :func:`create_function`.
+    :param use_cse: See :func:`create_function`.
+    :param use_jit: See :func:`create_function`.
+    :param max_complexity: See :func:`create_function`.
 
     Example:
         >>> import numpy as np
@@ -119,8 +120,12 @@ def create_parametrized_function(  # ruff:ignore[too-many-arguments]
         ... )
         >>> array = np.linspace(0, 1, num=5)
         >>> data = {"x": array, "y": array}
-        >>> function.update_parameters({"b": 1})
         >>> function(data).tolist()
+        [0.0, 0.09375, 0.375, 0.84375, 1.5]
+        >>> function(data, {"b": 1}).tolist()
+        [0.0, 0.0, 0.0, 0.0, 0.0]
+        >>> function_b1 = function.with_parameters({"b": 1})
+        >>> function_b1(data).tolist()
         [0.0, 0.0, 0.0, 0.0, 0.0]
     """
     expression = _substitute_matrix_elements(expression)
@@ -141,6 +146,7 @@ def create_parametrized_function(  # ruff:ignore[too-many-arguments]
         function=lambdified_function,
         argument_order=tuple(map(str, sorted_symbols)),
         parameters={str(symbol): value for symbol, value in parameters.items()},
+        backend=backend,
     )
 
 
@@ -148,7 +154,7 @@ def _substitute_matrix_elements(expression: Symbolic) -> Symbolic:
     """Substitute elements of matrix symbols with actual symbol objects.
 
     This is a workaround for the fact that the `~sympy.core.basic.Basic.free_symbols` of
-    an expression containing `~sympy.matrices.expressions.MatrixSymbol`s does not
+    an expression containing `~sympy.matrices.expressions.MatrixSymbol` objects does not
     contain the individual elements of these matrix symbols, but only the matrix symbols
     themselves.
 
@@ -194,7 +200,7 @@ def _get_free_symbols(expression: sp.Basic) -> set[sp.Basic]:
     return free_symbols - index_bases
 
 
-def _lambdify_normal_or_fast(  # ruff:ignore[too-many-arguments, too-many-positional-arguments]
+def _lambdify_normal_or_fast(  # ruff:ignore[too-many-parameters, too-many-positional-parameters]
     expression: sp.Expr,
     symbols: Sequence[sp.Basic],
     backend: str,
@@ -231,22 +237,19 @@ def lambdify(  # ruff:ignore[complex-structure, too-many-return-statements]
 ) -> Callable:
     """A wrapper around :func:`~sympy.utilities.lambdify.lambdify`.
 
-    Args:
-        expression: the `sympy.Expr <sympy.core.expr.Expr>` that you want to express as
-            a function in a certain computation back-end.
-        symbols: The `~sympy.core.symbol.Symbol` instances in the expression that you
-            want to serve as **positional arguments** in the lambdified function. Note
-            that positional arguments are **ordered**.
-        backend: Computational back-end in which to express the lambdified function.
-        use_cse: Lambdify with common sub-expressions (see :code:`cse` argument in
-            :func:`~sympy.utilities.lambdify.lambdify`).
-        use_jit: Decorate the numerical function with a Just-in-Time decorator for the
-            selected :code:`backend`. By default (`None`), functions are JIT-compiled if
-            the backend supports JIT compilation.
+    :param expression: the `sympy.Expr <sympy.core.expr.Expr>` that you want to express
+        as a function in a certain computation back-end.
+    :param symbols: The `~sympy.core.symbol.Symbol` instances in the expression that you
+        want to serve as **positional arguments** in the lambdified function. Note that
+        positional arguments are **ordered**.
+    :param backend: Computational back-end in which to express the lambdified function.
+    :param use_cse: Lambdify with common sub-expressions (see ``cse`` argument in
+        :func:`~sympy.utilities.lambdify.lambdify`).
+    :param use_jit: See :func:`create_function`.
     """
 
     def jax_lambdify() -> Callable:
-        _initialize_jax()
+        initialize("jax")
         from ._printer import JaxPrinter
 
         return _sympy_lambdify(
@@ -258,11 +261,38 @@ def lambdify(  # ruff:ignore[complex-structure, too-many-return-statements]
         )
 
     def numba_lambdify() -> Callable:
-        return _sympy_lambdify(
+        def numpy_lambdify() -> Callable:
+            return _sympy_lambdify(
+                expression,
+                symbols,
+                use_cse=use_cse,
+                modules="numpy",
+            )
+
+        if use_jit is False:
+            return numpy_lambdify()
+        from tensorwaves.function._numba import (
+            compile_element_wise,
+            get_kernel_functions,
+            is_element_wise,
+        )
+
+        from ._printer import NumbaPrinter
+
+        kernel = _sympy_lambdify(
             expression,
             symbols,
+            modules=[get_kernel_functions(), "numpy"],
+            printer=NumbaPrinter(),
             use_cse=use_cse,
-            modules="numpy",
+        )
+        if not is_element_wise(kernel):
+            return numpy_lambdify()
+        free_symbols = _get_free_symbols(expression)
+        return compile_element_wise(
+            kernel,
+            used_arguments=[symbol in free_symbols for symbol in symbols],
+            create_fallback=numpy_lambdify,
         )
 
     def tensorflow_lambdify() -> Callable:
@@ -270,12 +300,15 @@ def lambdify(  # ruff:ignore[complex-structure, too-many-return-statements]
             tnp = _initialize_tensorflow().experimental.numpy
         except ImportError:  # pragma: no cover
             raise_missing_module_error("tensorflow", extras_require="tf")
-        from ._printer import TensorflowPrinter
+        from ._printer import TensorflowPrinter, integer_power
 
         return _sympy_lambdify(
             expression,
             symbols,
-            modules=tnp,
+            modules=[
+                {"integer_power": integer_power, "len": _get_static_length},
+                tnp,
+            ],
             printer=TensorflowPrinter(),
             use_cse=use_cse,
         )
@@ -286,15 +319,15 @@ def lambdify(  # ruff:ignore[complex-structure, too-many-return-statements]
         if backend == "jax":
             return jit_compile(jax_lambdify())
         if backend == "numba":
-            return jit_compile(numba_lambdify())
-        if backend in {"tensorflow", "tf"}:
+            return numba_lambdify()
+        if backend == "tensorflow":
             return jit_compile(tensorflow_lambdify())
 
     if isinstance(backend, tuple):
         if any("jax" in x.__name__ for x in backend):
             return jit_compile(jax_lambdify())
         if any("numba" in x.__name__ for x in backend):
-            return jit_compile(numba_lambdify())
+            return numba_lambdify()
         if any("tensorflow" in x.__name__ or "tf" in x.__name__ for x in backend):
             return jit_compile(tensorflow_lambdify())
 
@@ -308,10 +341,15 @@ def lambdify(  # ruff:ignore[complex-structure, too-many-return-statements]
     )
 
 
+def _get_static_length(array: Any) -> int:
+    """Get the number of events, also from a symbolic tensor in a TensorFlow graph."""
+    return array.shape[0]
+
+
 def _sympy_lambdify(
     expression: sp.Expr,
     symbols: Sequence[sp.Basic],
-    modules: str | tuple | dict,
+    modules: str | tuple | dict | list,
     use_cse: bool,
     printer: Printer | None = None,
 ) -> Callable:
@@ -333,7 +371,7 @@ def _sympy_lambdify(
     )
 
 
-def fast_lambdify(  # ruff:ignore[too-many-arguments]
+def fast_lambdify(  # ruff:ignore[too-many-parameters]
     expression: sp.Expr,
     symbols: Sequence[sp.Basic],
     backend: str,
@@ -378,6 +416,8 @@ def fast_lambdify(  # ruff:ignore[too-many-arguments]
             sub_expression, symbols, backend, use_cse=use_cse, use_jit=use_jit
         )
         sub_functions.append(sub_function)
+    if backend == "numba":
+        use_jit = False  # only the sub-functions operate element-wise
     jit_compile = get_jit_compile_decorator(backend, use_jit=use_jit)
 
     @jit_compile
@@ -403,6 +443,8 @@ def _collect_constant_sub_expressions(
         if isinstance(expression, sp.Atom):
             return
         if _get_free_symbols(expression) & free_symbol_set:
+            if isinstance(expression, sp.Indexed):
+                return  # its IndexedBase is not a sub-expression
             for expr in expression.args:
                 yield from iterate_constant_sub_expressions(expr)
             return
@@ -426,18 +468,18 @@ def extract_constant_sub_expressions(
     :func:`create_parametrized_function`, while the `dict` of sub-expressions can be
     given to a `.SympyDataTransformer.from_sympy`.
 
-    Args:
-        expression: The `~sympy.core.expr.Expr` from which to extract constant
-            sub-expressions.
-        free_symbols: `~sympy.core.symbol.Symbol` instance in the main
-            :code:`expression` that are not constant.
-        fix_order: If `False`, the generated symbols for the sub-expressions
-            are not deterministic, because they depend on the hashes of those
-            sub-expressions. Setting this to `True` makes the order deterministic, but
-            this is slower, because requires lambdifying each sub-expression to `str`
-            first.
+    :param expression: The `~sympy.core.expr.Expr` from which to extract constant
+        sub-expressions.
+    :param free_symbols: `~sympy.core.symbol.Symbol` instance in the main ``expression``
+        that are not constant.
+    :param fix_order: If `False`, the generated symbols for the sub-expressions are not
+        deterministic, because they depend on the hashes of those sub-expressions.
+        Setting this to `True` makes the order deterministic, but this is slower,
+        because requires lambdifying each sub-expression to `str` first.
 
-    .. seealso:: :ref:`usage/caching:Extract constant sub-expressions`
+    .. seealso::
+
+        :ref:`usage/caching:Extract constant sub-expressions`
     """
     import sympy as sp
 
@@ -466,7 +508,7 @@ def extract_constant_sub_expressions(
         for expr, symbol in substitutions.items()
         if symbol in _get_free_symbols(top_expression)
     }
-    return top_expression, sub_expressions  # ty:ignore[invalid-return-type]
+    return top_expression, sub_expressions  # ty:ignore[invalid-explicit-return]
 
 
 def prepare_caching(
@@ -477,8 +519,8 @@ def prepare_caching(
 ) -> tuple[sp.Expr, dict[sp.Basic, sp.Expr]]:
     """Prepare an expression for optimizing with caching.
 
-    When fitting a `.ParametrizedFunction`, only its free
-    `.ParametrizedFunction.parameters` are updated on each iteration. This allows for an
+    When fitting a `.ParametrizedFunction`, only the values of its free
+    `.ParametrizedFunction.parameters` change between iterations. This allows for an
     optimization: all sub-expressions that are unaffected by these free parameters can
     be cached as a constant `.DataSample`. The strategy here is to create a top
     expression that contains only the parameters that are to be optimized.
@@ -492,24 +534,28 @@ def prepare_caching(
     The top expression can be given to :func:`create_parametrized_function`, while the
     `dict` of sub-expressions can be given to a `.SympyDataTransformer.from_sympy`.
 
-    Args:
-        expression: The `~sympy.core.expr.Expr` from which to extract constant
-            sub-expressions.
-        parameters: A mapping of values for each of the parameter symbols in
-            the :code:`expression`. Parameters that are not :code:`free_parameters` are
-            substituted in the returned expressions with
-            :meth:`~sympy.core.basic.Basic.xreplace`.
-        free_parameters: `~sympy.core.symbol.Symbol` instances in the main
-            :code:`expression` that are to be considered parameters and that will be
-            optimized by an `.Optimizer` later on.
-        fix_order: If `False`, the generated symbols for the sub-expressions
-            are not deterministic, because they depend on the hashes of those
-            sub-expressions. Setting this to `True` makes the order deterministic, but
-            this is slower, because requires lambdifying each sub-expression to `str`
-            first.
+    :param expression: The `~sympy.core.expr.Expr` from which to extract constant
+        sub-expressions.
+    :param parameters: A mapping of values for each of the parameter symbols in the
+        ``expression``. Parameters that are not ``free_parameters`` are substituted in
+        the returned expressions with :meth:`~sympy.core.basic.Basic.xreplace`.
+    :param free_parameters: `~sympy.core.symbol.Symbol` instances in the main
+        ``expression`` that are to be considered parameters and that will be optimized
+        by an `.Optimizer` later on.
+    :param fix_order: If `False`, the generated symbols for the sub-expressions are not
+        deterministic, because they depend on the hashes of those sub-expressions.
+        Setting this to `True` makes the order deterministic, but this is slower,
+        because requires lambdifying each sub-expression to `str` first.
 
-    .. seealso:: :ref:`usage/caching:Extract constant sub-expressions`
+    .. seealso::
+
+        :ref:`usage/caching:Extract constant sub-expressions`
     """
+    expression = _substitute_matrix_elements(expression)
+    parameters = {
+        _substitute_matrix_elements(par): value for par, value in parameters.items()
+    }
+    free_parameters = {_substitute_matrix_elements(par) for par in free_parameters}
     free_parameter_values = {}
     fixed_parameter_values = {}
     for par, value in parameters.items():
@@ -522,15 +568,14 @@ def prepare_caching(
     cache_expression, sub_expressions = extract_constant_sub_expressions(
         expression, free_parameters, fix_order
     )
-    transformer_expressions = {}
-    undefined_variables: set[sp.Basic] = set()
-    variables = _get_free_symbols(expression) - set(parameters)
-    for symbol, sub_expr in sub_expressions.items():
-        transformer_expressions[symbol] = sub_expr
-        undefined_variables.update(variables - _get_free_symbols(sub_expr))
-    for symbol in undefined_variables:
-        transformer_expressions[symbol] = symbol  # ruff:ignore[manual-dict-comprehension]
-    return cache_expression, transformer_expressions  # ty:ignore[invalid-return-type]
+    remaining_variables = (
+        _get_free_symbols(cache_expression) - set(sub_expressions) - set(parameters)
+    )
+    transformer_expressions = {
+        **sub_expressions,
+        **{symbol: symbol for symbol in sorted(remaining_variables, key=str)},
+    }
+    return cache_expression, transformer_expressions  # ty:ignore[invalid-explicit-return]
 
 
 def split_expression(
@@ -545,7 +590,9 @@ def split_expression(
     :meth:`~sympy.core.basic.Basic.count_ops`) with symbols and keep a mapping of each
     to these symbols to the sub-expressions that they replaced.
 
-    .. seealso:: :doc:`/usage/faster-lambdify`
+    .. seealso::
+
+        :doc:`/usage/faster-lambdify`
     """
     import sympy as sp
 
@@ -574,13 +621,13 @@ def split_expression(
             else:
                 new_arg = recursive_split(arg)
                 sub_expression = sub_expression.xreplace({arg: new_arg})
-        return sub_expression  # ty:ignore[invalid-return-type]
+        return sub_expression  # ty:ignore[invalid-explicit-return]
 
     top_expression = recursive_split(expression)
     free_symbols = _get_free_symbols(top_expression)
     remaining_symbols = free_symbols - set(symbol_mapping)
     symbol_mapping.update({s: s for s in remaining_symbols})  # ty:ignore[no-matching-overload]
-    remainder = progress_bar.total - progress_bar.n
+    remainder = n_operations - progress_bar.n
     progress_bar.update(n=remainder)
     progress_bar.close()
     return top_expression, symbol_mapping

@@ -23,7 +23,8 @@ if TYPE_CHECKING:
 
     import iminuit
 
-    from tensorwaves.interface import DataSample, Function
+    from tensorwaves.estimator import EstimatorBackend
+    from tensorwaves.interface import Array, DataSample, Function
 
 
 def generate_domain(
@@ -40,7 +41,7 @@ def generate_domain(
 def generate_data(
     size: int,
     boundaries: dict[str, tuple[float, float]],
-    function: Function[DataSample, np.ndarray],
+    function: Function[DataSample, Array],
     rng: np.random.Generator,
     bunch_size: int = 10_000,
 ) -> DataSample:
@@ -114,9 +115,9 @@ def domain_and_data_sample(
 
 def describe_optimize():
     @pytest.mark.parametrize("optimizer_type", [Minuit2, ScipyMinimizer])
-    @pytest.mark.parametrize("backend", ["jax", "numpy", "numba", "tf"])
+    @pytest.mark.parametrize("backend", ["jax", "numpy", "numba", "tensorflow"])
     def it_recovers_the_parameters_that_generated_the_data(
-        backend: str,
+        backend: EstimatorBackend,
         domain_and_data_sample: tuple[DataSample, DataSample],
         expression_and_parameters: tuple[sp.Expr, dict[sp.Basic, float]],
         optimizer_type: type[Minuit2 | ScipyMinimizer],

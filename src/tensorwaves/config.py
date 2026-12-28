@@ -38,6 +38,41 @@ def configure(
         )
 
 
+def _validate_precision(name: str, precision: object) -> None:
+    if precision is not None and precision not in get_args(Precision):
+        msg = f"{name} must be 'float32', 'float64', or None"
+        raise ValueError(msg)
+
+
+def initialize(backend: Literal["jax", "tensorflow"]) -> None:
+    """Import a backend and apply the precision that TensorWaves uses for it.
+
+    TensorWaves does this automatically when it first creates a function or estimator
+    for a backend, but not when it only generates random numbers. Call this function
+    before using a backend directly, for instance to create arrays or to inspect its
+    precision, if TensorWaves may not have initialized it yet.
+
+    Only the first initialization of each backend has an effect. It overrides a
+    precision that was set through the backend itself, such as with
+    ``jax.config.update()``. Use `configure` to select a different precision.
+    """
+    from tensorwaves.function._backend import raise_missing_module_error  # ruff:ignore[import-outside-top-level]
+
+    if backend == "jax":
+        try:
+            _initialize_jax()
+        except ImportError:
+            raise_missing_module_error("jax", extras_require="jax")
+    elif backend == "tensorflow":
+        try:
+            _initialize_tensorflow()
+        except ImportError:
+            raise_missing_module_error("tensorflow", extras_require="tf")
+    else:
+        msg = f"backend must be 'jax' or 'tensorflow', not {backend!r}"
+        raise ValueError(msg)
+
+
 def _configure_imported_module(
     module_name: str,
     set_precision: Callable[[ModuleType, Precision], None],
@@ -61,8 +96,31 @@ def _initialize_jax() -> ModuleType:
         if precision is None:
             precision = _precision_from_flag(os.environ.get("JAX_ENABLE_X64", "1"))
         _set_jax_precision(jax, precision)
+        os.environ["XLA_FLAGS"] = _raise_fusion_limit(os.environ.get("XLA_FLAGS", ""))
         _jax_config.initialized = True
     return jax
+
+
+def _raise_fusion_limit(xla_flags: str) -> str:
+    """Allow XLA to fuse functions with many parameters into one loop over the events.
+
+    By default, XLA stops fusing operations on CPU if the resulting loop takes too many
+    arguments. It then writes each intermediate result to memory, which makes amplitude
+    models with tens of parameters more than ten times slower for large data samples.
+    XLA reads these flags when JAX initializes its backend, so they have no effect if
+    JAX has already been used for a computation. Existing backend options are respected.
+
+    >>> _raise_fusion_limit("")
+    '--xla_backend_extra_options=xla_cpu_max_fusion_operands=1000'
+    >>> _raise_fusion_limit("--xla_dump_to=/tmp/xla")
+    '--xla_dump_to=/tmp/xla --xla_backend_extra_options=xla_cpu_max_fusion_operands=1000'
+    >>> _raise_fusion_limit("--xla_backend_extra_options=some_option=1")
+    '--xla_backend_extra_options=some_option=1'
+    """
+    if "--xla_backend_extra_options" in xla_flags:
+        return xla_flags
+    option = "--xla_backend_extra_options=xla_cpu_max_fusion_operands=1000"
+    return f"{xla_flags} {option}".strip()
 
 
 def _set_jax_precision(jax: ModuleType, precision: Precision) -> None:
@@ -95,12 +153,6 @@ def _set_tensorflow_precision(tensorflow: ModuleType, precision: Precision) -> N
 
 def _tensorflow_precision() -> Precision:
     return _tensorflow_config.precision or "float64"
-
-
-def _validate_precision(name: str, precision: object) -> None:
-    if precision is not None and precision not in get_args(Precision):
-        msg = f"{name} must be 'float32', 'float64', or None"
-        raise ValueError(msg)
 
 
 @dataclass

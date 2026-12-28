@@ -12,7 +12,8 @@ from tensorwaves.optimizer.minuit import Minuit2
 from tensorwaves.optimizer.scipy import ScipyMinimizer
 
 if TYPE_CHECKING:
-    from tensorwaves.interface import DataSample, Function
+    from tensorwaves.estimator import EstimatorBackend
+    from tensorwaves.interface import Array, DataSample, Function, ParametrizedFunction
 
 
 def gaussian(x: sp.Symbol, mu: sp.Symbol, sigma: sp.Symbol) -> sp.Expr:
@@ -64,7 +65,7 @@ def _generate_domain(
 
 def _generate_data(
     size: int,
-    function: Function[DataSample, np.ndarray],
+    function: Function[DataSample, Array],
     rng: np.random.Generator,
     bunch_size: int = 10_000,
 ) -> DataSample:
@@ -85,48 +86,64 @@ def _generate_data(
     return {var: collected_sample[var][:size] for var in domain_boundaries}
 
 
-def generate_data_and_domain(
-    backend: str, n_domain: int, n_data: int
-) -> tuple[DataSample, DataSample]:
-    function = create_parametrized_function(
+def _create_function(backend: str) -> ParametrizedFunction[DataSample, Array]:
+    return create_parametrized_function(
         expression=expression,
         parameters=parameter_defaults,
         backend=backend,
     )
+
+
+def _create_and_call_function(backend: str, data: DataSample) -> Array:
+    function = _create_function(backend)
+    return np.asarray(function(data))
+
+
+def generate_data_and_domain(
+    function: Function[DataSample, Array], n_domain: int, n_data: int
+) -> tuple[DataSample, DataSample]:
     rng = np.random.default_rng(seed=0)
     domain = _generate_domain(n_domain, rng)
     data = _generate_data(n_data, function, rng)
     return domain, data
 
 
+@pytest.mark.benchmark(group="compile-simple")
+@pytest.mark.parametrize("backend", ["jax", "numba", "tensorflow"])
+@pytest.mark.parametrize("size", [10_000])
+def test_compile(backend, benchmark, size):
+    """Measure function creation and the first call, which triggers JIT compilation."""
+    domain = _generate_domain(size, rng=np.random.default_rng(seed=0))
+    intensities = benchmark(_create_and_call_function, backend, domain)
+    assert intensities.shape == (size,)
+
+
 @pytest.mark.benchmark(group="data-simple")
-@pytest.mark.parametrize("backend", ["jax", "numpy", "numba", "tf"])
+@pytest.mark.parametrize("backend", ["jax", "numpy", "numba", "tensorflow"])
 @pytest.mark.parametrize("size", [3_000])
 def test_data(backend, benchmark, size):
+    """Measure data generation without JIT compilation, see `test_compile`."""
+    function = _create_function(backend)
+    generate_data_and_domain(function, n_data=size, n_domain=10 * size)
     domain, data = benchmark(
-        generate_data_and_domain, backend, n_data=size, n_domain=10 * size
+        generate_data_and_domain, function, n_data=size, n_domain=10 * size
     )
     assert pytest.approx(domain["x"][0]) == 3.18481
     assert pytest.approx(data["x"][0]) == 3.46731
 
 
 @pytest.mark.benchmark(group="fit-simple")
-@pytest.mark.parametrize("backend", ["jax", "numpy", "numba", "tf"])
+@pytest.mark.parametrize("backend", ["jax", "numpy", "numba", "tensorflow"])
 @pytest.mark.parametrize("optimizer_type", [Minuit2, ScipyMinimizer])
 @pytest.mark.parametrize("size", [1_000])
 def test_fit(
-    backend: str,
+    backend: EstimatorBackend,
     benchmark,
     optimizer_type: type[Minuit2 | ScipyMinimizer],
     size: int,
 ):
-    domain, data = generate_data_and_domain(backend, n_data=size, n_domain=10 * size)
-    function = create_parametrized_function(
-        expression=expression,
-        parameters=parameter_defaults,
-        backend=backend,
-    )
-
+    function = _create_function(backend)
+    domain, data = generate_data_and_domain(function, n_data=size, n_domain=10 * size)
     original_parameters = function.parameters
     estimator = UnbinnedNLL(function, data, domain, backend=backend)
     original_nll = estimator(function.parameters)
