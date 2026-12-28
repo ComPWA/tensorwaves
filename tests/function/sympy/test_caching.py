@@ -31,6 +31,14 @@ def describe_separate_constants():
         _, constants = separate_constants(expression, {a, b})
         assert list(constants.values()) in ([x - y], [y - x])
 
+    def it_caches_a_number_that_always_multiplies_the_same_constant():
+        expression = 3 * a * sp.sin(x) + 2 * b * sp.cos(x) + sp.exp(5 * a * sp.cos(x))
+        top_expression, constants = separate_constants(expression, {a, b})
+        symbols = {constant: symbol for symbol, constant in constants.items()}
+        assert set(symbols) == {3 * sp.sin(x), sp.cos(x)}
+        f_sin, f_cos = symbols[3 * sp.sin(x)], symbols[sp.cos(x)]
+        assert top_expression == a * f_sin + 2 * b * f_cos + sp.exp(5 * a * f_cos)
+
     def it_caches_a_shared_complex_factor_separately():
         line_shape = 1 / (x - 1 - sp.I * y)
         expression = sum(
