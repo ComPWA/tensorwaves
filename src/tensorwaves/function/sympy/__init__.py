@@ -572,6 +572,8 @@ def prepare_caching(
 
         :ref:`usage/caching:Extract constant sub-expressions`
     """
+    from ._caching import separate_constants
+
     expression = _substitute_matrix_elements(expression)
     parameters = {
         _substitute_matrix_elements(par): value for par, value in parameters.items()
@@ -585,8 +587,6 @@ def prepare_caching(
         else:
             fixed_parameter_values[par] = value
     expression = expression.xreplace(fixed_parameter_values)
-
-    from ._caching import separate_constants
 
     cache_expression, sub_expressions = separate_constants(
         expression,
