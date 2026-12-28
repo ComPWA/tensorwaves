@@ -365,12 +365,13 @@ def prepare_caching(
 
     Sums are written as :math:`\sum_j P_j K_j`, where the :math:`K_j` do not depend on
     the free parameters, so that each :math:`K_j` can be cached as a whole. Products of
-    several sums are not expanded. The function returns a top expression in which the
-    :math:`K_j` are substituted by new symbols, and a `dict` with the sub-expressions
-    that those symbols represent. The symbols are named ``f0``, ``f1``, …, or ``f0_re``
-    and ``f0_im`` for the real and imaginary part of a :math:`K_j` that contains the
-    imaginary unit. A :math:`K_j` that is a number or a single variable is not
-    substituted. The `dict` maps each variable that remains in the top expression to
+    several sums are not expanded. A sum that is multiplied by several constants is only
+    expanded if that has a lower estimated cost. The function returns a top expression
+    in which the :math:`K_j` are substituted by new symbols, and a `dict` with the
+    sub-expressions that those symbols represent. The symbols are named ``f0``, ``f1``,
+    …, or ``f0_re`` and ``f0_im`` for the real and imaginary part of a :math:`K_j` that
+    contains the imaginary unit. A :math:`K_j` that is a number or a single variable is
+    not substituted. The `dict` maps each variable that remains in the top expression to
     itself.
 
     The top expression can be given to :func:`create_parametrized_function`, while the
@@ -433,9 +434,9 @@ def split_expression(
 
     Replace nodes in the expression tree of a `sympy.Expr <sympy.core.expr.Expr>` that
     lie within a certain complexity range (see
-    :meth:`~sympy.core.basic.Basic.count_ops`) with symbols and keep a mapping of each
-    to these symbols to the sub-expressions that they replaced. Equal sub-expressions
-    are replaced by the same symbol.
+    :meth:`~sympy.core.basic.Basic.count_ops`) with symbols and keep a mapping of these
+    symbols to the sub-expressions that they replaced. Equal sub-expressions are
+    replaced by the same symbol.
 
     >>> import sympy as sp
     >>> x, y = sp.symbols("x y")

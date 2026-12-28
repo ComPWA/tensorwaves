@@ -20,6 +20,8 @@ class SpecializedFunction:
     called. An implementation is therefore generated for each combination of types that
     occurs. JAX and TensorFlow only do so when they trace the function.
 
+    :param expression: The expression to evaluate. Its free symbols have to be contained
+        in ``symbols``.
     :param symbols: The symbols that represent the arguments.
     :param generate: Creates an implementation from a program that is optimized for one
         combination of types. This has to be a function that can be pickled.
