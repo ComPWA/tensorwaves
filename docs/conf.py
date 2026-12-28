@@ -21,14 +21,6 @@ def create_tensorflow_inventory() -> None:
     )
 
 
-def get_scipy_url() -> str:
-    url = f"https://docs.scipy.org/doc/scipy-{pin('scipy')}/"
-    r = requests.get(url)
-    if r.status_code != 200:  # ruff:ignore[magic-value-comparison]
-        return "https://docs.scipy.org/doc/scipy"
-    return url
-
-
 def get_tensorflow_url() -> str:
     url = f"https://www.tensorflow.org/versions/r{pin_minor('tensorflow')}/api_docs/python"
     r = requests.get(url + "/tf")
@@ -40,7 +32,6 @@ def get_tensorflow_url() -> str:
 create_tensorflow_inventory()
 set_intersphinx_version_remapping({
     "matplotlib": {"3.5.1": "3.5.0"},
-    "scipy": {"1.7.3": "1.7.1"},
 })
 
 BRANCH = get_branch_name()
@@ -221,7 +212,11 @@ intersphinx_mapping = {
     ),
     "qrules": (f"https://qrules.readthedocs.io/{pin('qrules')}", None),
     "rich": ("https://rich.readthedocs.io/en/stable", None),
-    "scipy": (get_scipy_url(), None),
+    "scipy": (
+        # https://github.com/scipy/docs.scipy.org/issues/102
+        "https://docs.scipy.org/doc/scipy/",
+        "https://static.scipy.org/doc/scipy/objects.inv",
+    ),
     "sympy": ("https://docs.sympy.org/latest", None),
     "tensorflow": (get_tensorflow_url(), "tensorflow.inv"),
     "torch": (f"https://docs.pytorch.org/docs/{pin_minor('torch')}", None),
