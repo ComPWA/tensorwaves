@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 from abc import ABC, abstractmethod
+from collections import UserList
 from datetime import datetime
 from typing import IO, TYPE_CHECKING, Any
 
@@ -216,7 +217,12 @@ class TqdmProgressBar(Callback):
 
 
 class CSVSummary(Callback, Loadable):
-    """Log fit parameters and the estimator value to a CSV file."""
+    """Log fit parameters and the estimator value to a CSV file.
+
+    The last row is written once the optimization has finished. Only this row has values
+    in the columns ``minimum_valid``, ``execution_time``, and ``<parameter>_error``. Use
+    `YAMLSummary` to store a complete `.FitResult`.
+    """
 
     def __init__(
         self,
@@ -253,7 +259,12 @@ class CSVSummary(Callback, Loadable):
         self.__stream = open(self.__filename, "w", newline="")  # ruff:ignore[open-file-without-context-manager]
         self.__writer = csv.DictWriter(
             self.__stream,
-            fieldnames=list(self.__log_to_rowdict(logs)),
+            fieldnames=[
+                *self.__log_to_rowdict(logs),
+                "minimum_valid",
+                "execution_time",
+                *map(_to_error_name, logs["parameters"]),
+            ],
             quoting=csv.QUOTE_NONNUMERIC,
         )
         self.__writer.writeheader()
@@ -312,11 +323,19 @@ class CSVSummary(Callback, Loadable):
                 "iteration": self.__latest_iteration,
                 **output,
             }
+        fit_result: FitResult | None = logs.get("fit_result")
+        if fit_result is not None:
+            output["minimum_valid"] = fit_result.minimum_valid
+            output["execution_time"] = fit_result.execution_time
+            for name, error in (fit_result.parameter_errors or {}).items():
+                output[_to_error_name(name)] = error
         return output
 
     @staticmethod
     def load_latest_parameters(filename: Path | str) -> dict:
         def cast_non_numeric(value: str) -> complex | float | int | str:
+            if value in {"False", "True"}:
+                return value == "True"
             # https://docs.python.org/3/library/csv.html#csv.QUOTE_NONNUMERIC
             # does not work well for complex numbers
             try:
@@ -333,7 +352,13 @@ class CSVSummary(Callback, Loadable):
         with open(filename) as stream:
             reader = csv.DictReader(stream)
             last_line = list(reader)[-1]
-        return {name: cast_non_numeric(value) for name, value in last_line.items()}
+        return {
+            name: cast_non_numeric(value) for name, value in last_line.items() if value
+        }
+
+
+def _to_error_name(parameter_name: str) -> str:
+    return f"{parameter_name}_error"
 
 
 class TFSummary(Callback):
@@ -469,6 +494,7 @@ class YAMLSummary(Callback, Loadable):
             sort_keys=False,
             Dumper=_IncreasedIndent,
             default_flow_style=False,
+            width=float("inf"),
         )
 
     @staticmethod
@@ -507,6 +533,11 @@ class YAMLSummary(Callback, Loadable):
             estimator_value=summary["estimator"]["value"],
             parameter_values=_parse_parameters(summary["parameters"]),
             iterations=summary.get("iterations"),
+            covariance=(
+                np.array(summary["covariance"], dtype=float)
+                if "covariance" in summary
+                else None
+            ),
             **optional_parameters,
         )
 
@@ -523,6 +554,8 @@ def _create_fit_result_entries(fit_result: FitResult) -> dict[str, Any]:
         entries["parameter_errors"] = _cast_parameters(fit_result.parameter_errors)
     if fit_result.initial_parameters is not None:
         entries["initial_parameters"] = _cast_parameters(fit_result.initial_parameters)
+    if fit_result.covariance is not None:
+        entries["covariance"] = [_MatrixRow(r) for r in fit_result.covariance.tolist()]
     return entries
 
 
@@ -576,6 +609,17 @@ _SummaryLoader.add_constructor(
 class _IncreasedIndent(yaml.Dumper):
     def increase_indent(self, flow: bool = False, indentless: bool = False) -> None:
         return super().increase_indent(flow, False)
+
+
+class _MatrixRow(UserList):
+    """Row of a matrix that is written on a single line."""
+
+
+def _represent_matrix_row(dumper: yaml.Dumper, row: _MatrixRow) -> yaml.SequenceNode:
+    return dumper.represent_sequence("tag:yaml.org,2002:seq", row, flow_style=True)
+
+
+_IncreasedIndent.add_representer(_MatrixRow, _represent_matrix_row)
 
 
 def _represent_complex(dumper: yaml.Dumper, value: complex) -> yaml.ScalarNode:

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import csv
 import math
 from textwrap import dedent
 from typing import TYPE_CHECKING
@@ -34,6 +35,41 @@ class ComplexParabola(Estimator):
 def describe_CallbackList():
     def it_compares_equal_when_it_wraps_the_same_callbacks():
         assert CallbackList([]) == CallbackList([])
+
+
+def describe_CSVSummary():
+    def it_logs_the_fit_status_and_errors_in_the_last_row(tmp_path: Path):
+        filename = tmp_path / "fit.csv"
+        optimizer = Minuit2(callback=CSVSummary(filename))
+        result = optimizer.optimize(ComplexParabola(), {"z": 0j, "a": 1.0})
+        assert result.parameter_errors is not None
+
+        first_row, *_, last_row = csv.DictReader(filename.read_text().splitlines())
+        assert not first_row["minimum_valid"]
+        assert not first_row["a_error"]
+        assert last_row["minimum_valid"] == "True"
+
+        loaded = CSVSummary.load_latest_parameters(filename)
+        assert loaded["minimum_valid"] is True
+        assert loaded["execution_time"] == result.execution_time
+        assert loaded["a_error"] == result.parameter_errors["a"]
+        assert loaded["z_error"] == result.parameter_errors["z"]
+
+    def it_omits_unknown_values_when_the_fit_was_aborted(tmp_path: Path):
+        filename = tmp_path / "fit.csv"
+        summary = CSVSummary(filename)
+        logs = {
+            "time": 0,
+            "optimizer": "Minuit2",
+            "estimator": {"type": "ChiSquared", "value": 1.0},
+            "parameters": {"a": 1.5},
+        }
+        summary.on_optimize_start(logs)
+        summary.on_function_call_end(1, logs)
+        del summary
+        loaded = CSVSummary.load_latest_parameters(filename)
+        assert loaded["a"] == 1.5
+        assert not {"a_error", "execution_time", "minimum_valid"} & set(loaded)
 
 
 def describe_YAMLSummary():
@@ -89,8 +125,25 @@ def describe_YAMLSummary():
             assert result.specifics is not None
             loaded = YAMLSummary.load_fit_result(filename)
             assert loaded == attrs.evolve(result, specifics=None)
+            assert (loaded.covariance is None) == (optimizer_type is ScipyMinimizer)
             assert loaded.initial_parameters is not None
             assert isinstance(loaded.initial_parameters["z"], complex)
+
+        def it_writes_each_row_of_the_covariance_matrix_on_one_line(tmp_path: Path):
+            filename = tmp_path / "fit.yml"
+            optimizer = Minuit2(callback=YAMLSummary(filename))
+            result = optimizer.optimize(ComplexParabola(), {"z": 0j, "a": 1.0})
+            assert result.covariance is not None
+            assert result.covariance.shape == (3, 3)
+            assert result.parameter_errors is not None
+            z_error = result.parameter_errors["z"]
+            np.testing.assert_allclose(
+                np.sqrt(np.diag(result.covariance)),
+                [z_error.real, z_error.imag, result.parameter_errors["a"]],
+                rtol=1e-3,
+            )
+            _, matrix = filename.read_text().split("covariance:\n")
+            assert len(matrix.splitlines()) == 3
 
         def it_has_no_execution_time_if_git_friendly(tmp_path: Path):
             filename = tmp_path / "fit.yml"

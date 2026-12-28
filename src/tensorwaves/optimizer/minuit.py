@@ -168,6 +168,9 @@ class Minuit2(Optimizer):
             parameter_errors=parameter_handler.unflatten(parameter_errors),
             specifics=minuit,
             initial_parameters=_cast_parameters(initial_parameters),
+            covariance=(
+                None if minuit.covariance is None else np.array(minuit.covariance)
+            ),
         )
 
         if self.__callback is not None:

@@ -208,13 +208,24 @@ class FitResult:
     - `iminuit.Minuit`
     - `scipy.optimize.OptimizeResult`
 
-    This way, you can for instance get the `~iminuit.Minuit.covariance` matrix. See also
-    :ref:`amplitude-analysis:Covariance matrix`.
+    This way, you can for instance get the correlation matrix from
+    `iminuit.Minuit.covariance`. See also :ref:`amplitude-analysis:Covariance matrix`.
     """
     initial_parameters: dict[str, ParameterValue] | None = field(
         default=None, validator=optional(_PARAMETER_DICT_VALIDATOR)
     )
     """Parameter values from which the optimization started."""
+    covariance: FloatArray | None = field(
+        default=None,
+        eq=attrs.cmp_using(eq=np.array_equal),
+        validator=optional(instance_of(np.ndarray)),
+    )
+    """Covariance matrix of the parameters, if the optimizer provides one.
+
+    Rows and columns follow the order of :attr:`initial_parameters`. As in
+    :meth:`.Estimator.hessian`, a complex parameter takes up two consecutive rows and
+    columns, for its real and its imaginary part.
+    """
 
     @parameter_errors.validator
     def _check_parameter_errors(
@@ -234,7 +245,7 @@ class FitResult:
         else:
             with p.group(indent=1, open=f"{class_name}("):
                 for attribute in attrs.fields(type(self)):
-                    if attribute.name == "specifics":
+                    if attribute.name in {"covariance", "specifics"}:
                         continue
                     value = getattr(self, attribute.name)
                     if value != attribute.default:
