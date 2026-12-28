@@ -372,8 +372,10 @@ def _generate_symbols(used_names: Collection[str]) -> Iterator[sp.Symbol]:
 _COLUMN_COST = 2.5
 """Time to read one number from memory, relative to that of adding two numbers.
 
-This value selects the fastest option for most of the amplitude models with which it was
-measured, on one and on several CPU cores.
+This is an empirical value. It selects the fastest option for most of the amplitude
+models with which it was measured, on one and on several CPU cores. The `caching
+benchmark <https://github.com/ComPWA/tensorwaves/pull/650/artifacts/1>`_ lists the
+likelihood timings and numbers of columns that result from the selection.
 """
 
 
@@ -383,6 +385,10 @@ def _estimate_cost(
     complex_symbols: Collection[sp.Basic] = (),
 ) -> float:
     """Estimate the time per event for an expression in which constants are separated.
+
+    The estimate is only meant for ranking expressions that are mathematically equal. It
+    is the number of operations on arrays plus `_COLUMN_COST` for each cached column.
+    Operations on scalars are neglected, because they are computed once for all events.
 
     >>> a, b, x, y = sp.symbols("a b x y")
     >>> _estimate_cost(a * x + b * y, {a, b})
@@ -413,6 +419,16 @@ def _estimate_cost(
 
 
 def _count_operations(node: sp.Basic) -> int:
+    R"""Count the operations of a node itself, without its arguments.
+
+    A function such as :math:`\exp` counts as one operation, although it takes longer
+    than an addition. The options that are compared mostly contain the same functions of
+    free symbols, so that their cost hardly affects the ranking.
+
+    >>> x, y, z = sp.symbols("x y z")
+    >>> _count_operations(x + y + z), _count_operations(sp.exp(x + y + z))
+    (2, 1)
+    """
     if isinstance(node, (sp.Add, sp.Mul)):
         return sum(arg != -1 for arg in node.args) - 1
     return int(bool(node.args))
