@@ -68,7 +68,6 @@ _ELEMENT_WISE_FUNCTIONS = (
     "minimum",
     "not_equal",
     "real",
-    "sign",
     "sin",
     "sinc",
     "sinh",
@@ -96,6 +95,8 @@ def get_numpy_namespace() -> dict[str, Any]:
         "conj": torch.conj_physical,
         "conjugate": torch.conj_physical,
         "imag": _imag,
+        "mod": torch.remainder,
+        "sign": torch.sgn,
     }
     return {
         **{name: accept_arrays(func) for name, func in element_wise_functions.items()},
@@ -105,12 +106,12 @@ def get_numpy_namespace() -> dict[str, Any]:
         "einsum": _einsum,
         "inf": math.inf,
         "linspace": torch.linspace,
-        "mean": torch.mean,
+        "mean": accept_arrays(torch.mean),
         "nan": math.nan,
         "ones": torch.ones,
         "pi": math.pi,
         "select": _select,
-        "sum": torch.sum,
+        "sum": accept_arrays(torch.sum),
         "zeros": torch.zeros,
     }
 
@@ -267,6 +268,7 @@ def create_hessian(
     """
     import torch
 
+    @torch.inference_mode(mode=False)
     def hessian(coordinates: np.ndarray, *args: Any) -> np.ndarray:
         tensor = asarray(coordinates)
         use_single_rows = chunk_size is None and tensor.device.type == "cpu"

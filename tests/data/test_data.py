@@ -104,8 +104,6 @@ def describe_IntensityDistributionGenerator():
     def it_only_keeps_arrays_of_the_same_backend(
         phsp_backend: Backend, function_backend: str | None
     ):
-        received_types = set()
-
         class EnergyDistribution(Function[DataSample, Array]):
             backend = function_backend
 
@@ -113,10 +111,16 @@ def describe_IntensityDistributionGenerator():
                 received_types.update(map(type, data.values()))
                 return np.asarray(data["p0"])[:, 0]
 
+        received_types = set()
         phsp_generator = WeightedPhaseSpaceGenerator(
-            3.0, {0: 0.135, 1: 0.135, 2: 0.135}, backend=phsp_backend
+            initial_state_mass=3.0,
+            final_state_masses={0: 0.135, 1: 0.135, 2: 0.135},
+            backend=phsp_backend,
         )
-        generator = IntensityDistributionGenerator(phsp_generator, EnergyDistribution())
+        generator = IntensityDistributionGenerator(
+            domain_generator=phsp_generator,
+            function=EnergyDistribution(),
+        )
         data = generator.generate(1_000, NumpyUniformRNG(seed=0))
         assert {type(array) for array in data.values()} == {np.ndarray}
         assert data["p0"].shape == (1_000, 4)

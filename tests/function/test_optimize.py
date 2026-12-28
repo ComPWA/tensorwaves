@@ -39,6 +39,8 @@ EXPRESSIONS = [
     sp.Piecewise((x + sp.I * y, y > 1), (a * y, True)),
     (x * sp.I) * (a + sp.I * y) / (x - y * sp.I) ** 2,
     a * b * x + sp.I * sp.cos(y),
+    a * sp.sign(x + sp.I * y) + sp.sign(y),
+    a * sp.Mod(y, 2) + sp.I * x,
 ]
 
 
