@@ -1,4 +1,5 @@
 # ruff: file-ignore[suspicious-pickle-import, suspicious-pickle-usage]
+# cspell:ignore sinc
 import operator
 import pickle
 
@@ -135,6 +136,11 @@ def describe_create_function():
             sp.conjugate(x + sp.I * y),
             sp.arg(x + sp.I),
             sp.atan2(y, x),
+            sp.sign(x),
+            sp.sign(x + sp.I * y),
+            sp.Mod(x, 2),
+            sp.Heaviside(x),
+            sp.sinc(x),
         ],
         ids=str,
     )

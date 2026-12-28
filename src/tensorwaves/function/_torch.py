@@ -68,7 +68,6 @@ _ELEMENT_WISE_FUNCTIONS = (
     "minimum",
     "not_equal",
     "real",
-    "sign",
     "sin",
     "sinc",
     "sinh",
@@ -96,6 +95,8 @@ def get_numpy_namespace() -> dict[str, Any]:
         "conj": torch.conj_physical,
         "conjugate": torch.conj_physical,
         "imag": _imag,
+        "mod": torch.remainder,
+        "sign": torch.sgn,
     }
     return {
         **{name: accept_arrays(func) for name, func in element_wise_functions.items()},
