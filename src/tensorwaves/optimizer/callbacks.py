@@ -6,17 +6,19 @@ import csv
 from abc import ABC, abstractmethod
 from collections import UserList
 from datetime import datetime
+from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any
 
 import numpy as np
 import yaml
+from yaml.parser import ParserError
+from yaml.scanner import ScannerError
 
 from tensorwaves.function._backend import raise_missing_module_error
 from tensorwaves.interface import FitResult
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
-    from pathlib import Path
 
     from rich.progress import Progress as RichProgress
     from rich.progress import ProgressColumn
@@ -483,10 +485,15 @@ class YAMLSummary(Callback, Loadable):
         self.__stream = open(self.__filename, "w")  # ruff:ignore[open-file-without-context-manager]
 
     def on_optimize_end(self, logs: dict[str, Any] | None = None) -> None:
-        if logs is None:
+        if logs is None or self.__stream is None:
             return
-        self.__dump_to_yaml(logs)
         _close_stream(self.__stream)
+        # Replace the file at once, so that it never contains a part of the fit result
+        output_path = Path(self.__filename).resolve()
+        temporary_path = output_path.with_name(f"{output_path.name}.tmp")
+        with open(temporary_path, "w") as self.__stream:
+            self.__dump_to_yaml(logs)
+        temporary_path.replace(output_path)
         self.__stream = None
 
     def on_iteration_end(
@@ -541,8 +548,11 @@ class YAMLSummary(Callback, Loadable):
                 because the optimization was aborted. Use :meth:`load_latest_parameters`
                 in that case.
         """
-        summary = _load_summary(filename)
-        if "minimum_valid" not in summary:
+        try:
+            summary = _load_summary(filename)
+        except (ParserError, ScannerError):  # aborted while writing an iteration
+            summary = None
+        if summary is None or "minimum_valid" not in summary:
             msg = (
                 f"{filename} does not contain the result of a finished optimization. Use"
                 " load_latest_parameters() to get the latest parameter values."

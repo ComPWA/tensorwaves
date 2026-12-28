@@ -3,11 +3,12 @@ from __future__ import annotations
 import csv
 import math
 from textwrap import dedent
-from typing import TYPE_CHECKING
+from typing import IO, TYPE_CHECKING, Any
 
 import attrs
 import numpy as np
 import pytest
+import yaml
 from yaml.constructor import ConstructorError
 
 from tensorwaves.interface import Estimator
@@ -169,6 +170,47 @@ def describe_YAMLSummary():
         def it_rejects_the_log_of_an_unfinished_fit(tmp_path: Path):
             filename = tmp_path / "fit.yml"
             filename.write_text("function_call: 10\nparameters:\n  a: 1.0\n")
+            with pytest.raises(ValueError, match="finished optimization"):
+                YAMLSummary.load_fit_result(filename)
+
+        def it_rejects_a_log_that_is_cut_off_at_any_position(tmp_path: Path):
+            filename = tmp_path / "fit.yml"
+            content = dedent("""\
+                time: 2026-12-29 10:11:12.131415
+                optimizer: Minuit2
+                estimator:
+                  type: "ChiSquared"
+                  value: 1.0
+                function_call: 10
+                parameters:
+                  a: 1.0
+                  b: 1+2j
+                """)
+            for size in range(len(content) + 1):
+                filename.write_text(content[:size])
+                with pytest.raises(ValueError, match="finished optimization"):
+                    YAMLSummary.load_fit_result(filename)
+
+        def it_never_leaves_a_part_of_the_result(
+            tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        ):
+            class InterruptionError(Exception): ...
+
+            def dump_half(logs: dict, stream: IO, **kwargs: Any) -> None:
+                content = dump(logs, **kwargs)
+                is_result = "minimum_valid" in logs
+                stream.write(content[: len(content) // 2] if is_result else content)
+                stream.flush()
+                if is_result:
+                    raise InterruptionError
+
+            dump = yaml.dump
+            monkeypatch.setattr(yaml, "dump", dump_half)
+            filename = tmp_path / "fit.yml"
+            optimizer = Minuit2(callback=YAMLSummary(filename, step_size=1))
+            with pytest.raises(InterruptionError):
+                optimizer.optimize(ComplexParabola(), {"z": 0j, "a": 1.0})
+            assert set(YAMLSummary.load_latest_parameters(filename)) == {"z", "a"}
             with pytest.raises(ValueError, match="finished optimization"):
                 YAMLSummary.load_fit_result(filename)
 
