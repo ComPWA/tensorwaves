@@ -93,7 +93,7 @@ def _select_to_numpy(array: Any, mask: np.ndarray) -> np.ndarray:
     return np.asarray(array[padded_indices])[:n_selected]
 
 
-def to_numpy(array: Any) -> np.ndarray:
+def to_numpy(array: Any, /) -> np.ndarray:
     """Convert to NumPy, also if a PyTorch tensor is on a GPU or requires a gradient."""
     if hasattr(array, "detach"):
         array = array.detach().cpu()
