@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import logging
 
+import numpy as np
 from tqdm.auto import tqdm
 
 from tensorwaves.interface import (
+    Array,
     DataGenerator,
     DataSample,
     DataTransformer,
@@ -15,7 +17,7 @@ from tensorwaves.interface import (
     RealNumberGenerator,
 )
 
-from ._data_sample import finalize_progress_bar, to_numpy
+from ._data_sample import finalize_progress_bar
 from ._event_pool import create_event_pool, get_maximum
 from .phasespace import PhaseSpaceGenerator as PhaseSpaceGenerator
 from .phasespace import WeightedPhaseSpaceGenerator as WeightedPhaseSpaceGenerator
@@ -136,7 +138,7 @@ class IntensityDistributionGenerator(DataGenerator):
             isinstance(generator, PhaseSpaceGenerator | WeightedPhaseSpaceGenerator)
             and generator.backend != self.__get_input_backend()
         ):
-            return {key: to_numpy(array) for key, array in domain.items()}
+            return {key: _to_writable_columns(array) for key, array in domain.items()}
         return domain
 
     def __get_input_backend(self) -> str | None:
@@ -150,6 +152,15 @@ class IntensityDistributionGenerator(DataGenerator):
             if len(backends) == 1:
                 return backends.pop()
         return None
+
+
+def _to_writable_columns(array: Array) -> np.ndarray:
+    """Copy to a NumPy array that PyTorch can use without copying it for each function.
+
+    JAX and TensorFlow expose their memory as read-only NumPy arrays, which PyTorch
+    cannot share. Column-major order keeps each four-momentum component contiguous.
+    """
+    return np.array(array, order="F")
 
 
 def _generate_without_progress_bar(

@@ -289,6 +289,27 @@ def describe_array_types():
         for key, array in native_pool.get_events(1_000).items():
             np.testing.assert_array_equal(np.asarray(array), expected[key])
 
+    @pytest.mark.tensorflow
+    @pytest.mark.parametrize("phsp_backend", ["jax", "tensorflow"])
+    def it_passes_arrays_that_torch_can_share(phsp_backend: Backend):
+        import torch
+
+        class EnergyDistribution(Function[DataSample, Any]):
+            backend = "torch"
+
+            def __call__(self, data: DataSample) -> Any:
+                for momenta in (data[f"p{i}"] for i in masses):
+                    assert momenta.flags.writeable
+                    assert momenta.flags.f_contiguous
+                return torch.asarray(data["p0"])[:, 0]
+
+        generator = IntensityDistributionGenerator(
+            WeightedPhaseSpaceGenerator(3.0, masses, backend=phsp_backend),
+            EnergyDistribution(),
+        )
+        sample = generator.generate(100, UniformRNG(seed=0, backend=phsp_backend))
+        assert len(sample["p0"]) == 100
+
     def it_does_not_recompile_for_each_bunch():
         _get_jax_append_function.cache_clear()
         generator = PhaseSpaceGenerator(3.0, masses, bunch_size=1_000, backend="jax")
