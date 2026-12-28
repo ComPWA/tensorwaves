@@ -533,7 +533,6 @@ def prepare_caching(
     expression: sp.Expr,
     parameters: Mapping[sp.Basic, ParameterValue],
     free_parameters: Iterable[sp.Basic],
-    fix_order: bool = False,  # ruff:ignore[unused-function-parameter]
 ) -> tuple[sp.Expr, dict[sp.Basic, sp.Expr]]:
     """Prepare an expression for optimizing with caching.
 
@@ -560,8 +559,6 @@ def prepare_caching(
     :param free_parameters: `~sympy.core.symbol.Symbol` instances in the main
         ``expression`` that are to be considered parameters and that will be optimized
         by an `.Optimizer` later on.
-    :param fix_order: This argument has no effect, because the order of the generated
-        symbols is always deterministic.
 
     .. seealso::
 

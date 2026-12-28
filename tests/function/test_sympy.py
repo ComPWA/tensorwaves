@@ -177,7 +177,6 @@ def describe_prepare_caching():
             expression=a * sp.exp(y) + d * sp.sin(z),
             parameters={a: 1.0, d: 1.0},
             free_parameters={a, d},
-            fix_order=True,
         )
         f0, f1 = sp.symbols("f0 f1")
         assert cache_expression == a * f0 + d * f1
