@@ -211,6 +211,10 @@ class FitResult:
     This way, you can for instance get the `~iminuit.Minuit.covariance` matrix. See also
     :ref:`amplitude-analysis:Covariance matrix`.
     """
+    initial_parameters: dict[str, ParameterValue] | None = field(
+        default=None, validator=optional(_PARAMETER_DICT_VALIDATOR)
+    )
+    """Parameter values from which the optimization started."""
 
     @parameter_errors.validator
     def _check_parameter_errors(

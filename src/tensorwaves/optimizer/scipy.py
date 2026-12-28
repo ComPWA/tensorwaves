@@ -19,7 +19,7 @@ from tensorwaves.interface import (
 )
 from tensorwaves.optimizer.parameter import ParameterFlattener
 
-from .callbacks import Callback, _create_log
+from .callbacks import Callback, _cast_parameters, _create_log
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -196,15 +196,19 @@ class ScipyMinimizer(Optimizer):
             parameter_values=create_parameter_dict(fit_result.x),
             iterations=fit_result.nit,
             specifics=fit_result,
+            initial_parameters=_cast_parameters(initial_parameters),
         )
         if self.__callback is not None:
             self.__callback.on_optimize_end(
-                logs=_create_log(
-                    optimizer=type(self),
-                    estimator_type=type(estimator),
-                    estimator_value=fit_result.estimator_value,
-                    function_call=fit_result.function_calls,
-                    parameters=fit_result.parameter_values,
-                )
+                logs={
+                    **_create_log(
+                        optimizer=type(self),
+                        estimator_type=type(estimator),
+                        estimator_value=fit_result.estimator_value,
+                        function_call=fit_result.function_calls,
+                        parameters=fit_result.parameter_values,
+                    ),
+                    "fit_result": fit_result,
+                }
             )
         return fit_result

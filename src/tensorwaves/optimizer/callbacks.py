@@ -11,9 +11,10 @@ import numpy as np
 import yaml
 
 from tensorwaves.function._backend import raise_missing_module_error
+from tensorwaves.interface import FitResult
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
     from pathlib import Path
 
     from rich.progress import Progress as RichProgress
@@ -41,7 +42,12 @@ class Callback(ABC):
     def on_optimize_start(self, logs: dict[str, Any] | None = None) -> None: ...
 
     @abstractmethod
-    def on_optimize_end(self, logs: dict[str, Any] | None = None) -> None: ...
+    def on_optimize_end(self, logs: dict[str, Any] | None = None) -> None:
+        """Called after the optimization has finished.
+
+        The optimizers in :mod:`.optimizer` provide the complete `.FitResult` under the
+        key ``"fit_result"``.
+        """
 
     @abstractmethod
     def on_iteration_end(
@@ -397,12 +403,15 @@ class TFSummary(Callback):
 class YAMLSummary(Callback, Loadable):
     """Write current fit parameters and the estimator value to a YAML file.
 
-    Complex-valued parameters are written as Python-like strings, such as ``1+2j``.
+    Once the optimization has finished, the file contains all information in the
+    `.FitResult`, apart from its `~.FitResult.specifics`. Use :meth:`load_fit_result` to
+    load it again. Complex-valued parameters are written as Python-like strings, such as
+    ``1+2j``.
 
     :param filename: The name of output YAML file to write the logs to.
     :param step_size: The number of function calls between each log entry.
     :param git_friendly: If `True`, entries that are differ per run in reproducible
-        fits, such as ``time``, are omitted from the log.
+        fits, such as ``time`` and ``execution_time``, are omitted from the log.
     """
 
     def __init__(
@@ -447,11 +456,13 @@ class YAMLSummary(Callback, Loadable):
     def __dump_to_yaml(self, logs: dict[str, Any]) -> None:
         _empty_file(self.__stream)
         cast_logs = dict(logs)
-        cast_logs["parameters"] = {
-            p: _cast_value(v) for p, v in logs["parameters"].items()
-        }
+        cast_logs["parameters"] = _cast_parameters(logs["parameters"])
+        fit_result = cast_logs.pop("fit_result", None)
+        if fit_result is not None:
+            cast_logs.update(_create_fit_result_entries(fit_result))
         if self.__git_friendly:
             cast_logs.pop("time", None)
+            cast_logs.pop("execution_time", None)
         yaml.dump(
             cast_logs,
             self.__stream,
@@ -462,22 +473,83 @@ class YAMLSummary(Callback, Loadable):
 
     @staticmethod
     def load_latest_parameters(filename: Path | str) -> dict:
-        with open(filename) as stream:
-            fit_stats = yaml.load(stream, Loader=_SummaryLoader)  # ruff:ignore[unsafe-yaml-load]
-        return {
-            name: _parse_number(value) if isinstance(value, str) else value
-            for name, value in fit_stats["parameters"].items()
+        return _parse_parameters(_load_summary(filename)["parameters"])
+
+    @staticmethod
+    def load_fit_result(filename: Path | str) -> FitResult:
+        """Load the `.FitResult` of a finished optimization.
+
+        The `~.FitResult.specifics` are not written to file and are therefore `None`.
+        The `~.FitResult.execution_time` is NaN if the file was written with
+        ``git_friendly=True``.
+
+        Raises:
+            ValueError: If the file does not contain a complete fit result, for instance
+                because the optimization was aborted. Use :meth:`load_latest_parameters`
+                in that case.
+        """
+        summary = _load_summary(filename)
+        if "minimum_valid" not in summary:
+            msg = (
+                f"{filename} does not contain the result of a finished optimization. Use"
+                " load_latest_parameters() to get the latest parameter values."
+            )
+            raise ValueError(msg)
+        optional_parameters = {
+            key: _parse_parameters(summary[key])
+            for key in ("parameter_errors", "initial_parameters")
+            if key in summary
         }
+        return FitResult(
+            minimum_valid=summary["minimum_valid"],
+            execution_time=summary.get("execution_time", float("nan")),
+            function_calls=summary["function_call"],
+            estimator_value=summary["estimator"]["value"],
+            parameter_values=_parse_parameters(summary["parameters"]),
+            iterations=summary.get("iterations"),
+            **optional_parameters,
+        )
 
 
-def _cast_value(value: Any) -> ParameterValue:
+def _create_fit_result_entries(fit_result: FitResult) -> dict[str, Any]:
+    """Create the log entries that are only known once the optimization has finished."""
+    entries: dict[str, Any] = {
+        "minimum_valid": fit_result.minimum_valid,
+        "execution_time": fit_result.execution_time,
+    }
+    if fit_result.iterations is not None:
+        entries["iterations"] = fit_result.iterations
+    if fit_result.parameter_errors is not None:
+        entries["parameter_errors"] = _cast_parameters(fit_result.parameter_errors)
+    if fit_result.initial_parameters is not None:
+        entries["initial_parameters"] = _cast_parameters(fit_result.initial_parameters)
+    return entries
+
+
+def _load_summary(filename: Path | str) -> dict[str, Any]:
+    with open(filename) as stream:
+        return yaml.load(stream, Loader=_SummaryLoader)  # ruff:ignore[unsafe-yaml-load]
+
+
+def _parse_parameters(parameters: Mapping[str, Any], /) -> dict[str, ParameterValue]:
+    return {
+        name: _parse_number(value) if isinstance(value, str) else value
+        for name, value in parameters.items()
+    }
+
+
+def _cast_parameters(parameters: Mapping[str, Any], /) -> dict[str, ParameterValue]:
+    return {name: _cast_value(value) for name, value in parameters.items()}
+
+
+def _cast_value(value: Any, /) -> ParameterValue:
     # cspell:ignore iscomplex
     if np.iscomplex(value) or isinstance(value, complex):
         return complex(value)
     return float(value)
 
 
-def _parse_number(value: str) -> ParameterValue:
+def _parse_number(value: str, /) -> ParameterValue:
     """Convert a string to a real number if possible and to a complex one otherwise.
 
     >>> _parse_number("1e-7")

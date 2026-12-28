@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import attrs
 import numpy as np
 import pytest
 import sympy as sp
@@ -161,6 +162,8 @@ def describe_optimize():
         yaml = YAMLSummary.load_latest_parameters(f"{callback_file}.yml")
         for par in function.parameters:
             assert pytest.approx(yaml[par]) == result.parameter_values[par]
+        loaded_result = YAMLSummary.load_fit_result(f"{callback_file}.yml")
+        assert loaded_result == attrs.evolve(result, specifics=None)
 
         assert pytest.approx(result.estimator_value, rel=5e-3) == original_nll
         if optimizer_type != ScipyMinimizer:
