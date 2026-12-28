@@ -577,7 +577,7 @@ def prepare_caching(
             fixed_parameter_values[par] = value
     expression = expression.xreplace(fixed_parameter_values)
 
-    from ._optimize import separate_constants
+    from ._caching import separate_constants
 
     cache_expression, sub_expressions = separate_constants(
         expression,
