@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 import sympy as sp
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Callable, Iterator, Mapping, Sequence
 
 
 def replace_symbols(
@@ -117,7 +117,40 @@ def _defines_free_symbols(cls: type[sp.Basic]) -> type:
 
 def find_symbol_names(expression: sp.Basic) -> set[str]:
     """Find the names of all symbols, including bound symbols."""
-    names: set[str] = set()
+    nodes = _iterate_unique_nodes(expression)
+    return {node.name for node in nodes if isinstance(node, sp.Symbol)}
+
+
+def find_common_sub_expressions(
+    expression: sp.Expr,
+) -> tuple[list[tuple[sp.Symbol, sp.Expr]], sp.Expr]:
+    """Like :func:`~sympy.simplify.cse_main.cse`, but respect bound symbols.
+
+    SymPy also takes out sub-expressions with a bound symbol, such as the index of a
+    sum, although that symbol is not defined outside the sum.
+
+    >>> i, x = sp.symbols("i x")
+    >>> find_common_sub_expressions(sp.Sum(sp.sin(i * x) ** sp.sin(i * x), (i, 1, 3)))
+    ([], Sum(sin(i*x)**sin(i*x), (i, 1, 3)))
+    """
+    return sp.cse(expression, ignore=find_bound_symbols(expression), list=False)
+
+
+def find_bound_symbols(expression: sp.Basic) -> set[sp.Basic]:
+    """Find symbols that are only defined within a node, such as the index of a sum.
+
+    >>> i, x = sp.symbols("i x")
+    >>> find_bound_symbols(x + sp.Sum(i * x, (i, 1, 3)))
+    {i}
+    """
+    return {
+        symbol
+        for node in _iterate_unique_nodes(expression)
+        for symbol in getattr(node, "bound_symbols", ())
+    }
+
+
+def _iterate_unique_nodes(expression: sp.Basic) -> Iterator[sp.Basic]:
     visited: set[sp.Basic] = set()
     remaining = [expression]
     while remaining:
@@ -125,10 +158,8 @@ def find_symbol_names(expression: sp.Basic) -> set[str]:
         if node in visited:
             continue
         visited.add(node)
-        if isinstance(node, sp.Symbol):
-            names.add(node.name)
+        yield node
         remaining.extend(arg for arg in node.args if isinstance(arg, sp.Basic))
-    return names
 
 
 def normalize_signs(expression: sp.Expr) -> sp.Expr:

@@ -10,6 +10,7 @@ import sympy as sp
 
 from ._tree import (
     collect_common_factors,
+    find_common_sub_expressions,
     find_free_symbols,
     normalize_signs,
     transform_nodes,
@@ -125,7 +126,7 @@ def split_complex_numbers(
     """
     expression = collect_common_factors(normalize_signs(expression))
     expression = _protect_absolute_values(expression)
-    replacements, reduced = sp.cse(expression, list=False)
+    replacements, reduced = find_common_sub_expressions(expression)
     if not (complex_symbols or expression.has(sp.I)):
         return replacements, reduced
     used = find_free_symbols(expression) | {symbol for symbol, _ in replacements}

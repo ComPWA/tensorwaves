@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import logging
 from typing import TYPE_CHECKING, Any, TypeVar
 
@@ -373,17 +374,22 @@ def _sympy_lambdify(
 ) -> Callable:
     import sympy as sp
 
+    from ._tree import find_bound_symbols, find_common_sub_expressions
+
     if use_cse:
+        bound_names = {str(symbol) for symbol in find_bound_symbols(expression)}
+        names = (f"z{i}" for i in itertools.count())
+        free_names = (name for name in names if name not in bound_names)
         dummy_replacements = {
-            symbol: sp.Symbol(f"z{i}", **symbol.assumptions0)
-            for i, symbol in enumerate(symbols)
+            symbol: sp.Symbol(name, **symbol.assumptions0)
+            for symbol, name in zip(symbols, free_names, strict=False)
         }
         expression = expression.xreplace(dummy_replacements)
         symbols = [dummy_replacements[s] for s in symbols]
     return sp.lambdify(
         symbols,
         expression,
-        cse=use_cse,
+        cse=find_common_sub_expressions if use_cse else False,
         modules=modules,
         printer=printer,
     )
