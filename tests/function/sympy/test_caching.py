@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import random
+from typing import Any
+
 import numpy as np
 import pytest
 import sympy as sp
@@ -121,6 +124,48 @@ def describe_separate_constants():
         result = create_function(cached_expression, backend)({**columns, **values})
         expected = create_function(expression, "numpy", use_cse=False)
         np.testing.assert_allclose(result, expected({**data, **values}), rtol=1e-12)
+
+    @pytest.mark.parametrize("seed", range(50))
+    def it_does_not_change_the_value_of_random_expressions(seed: int):
+        rng = random.Random(seed)  # ruff:ignore[suspicious-non-cryptographic-random-usage]
+        shared = [_create_random_expression(rng, depth=2) for _ in range(3)]
+        expression = sum(
+            rng.choice(shared) * _create_random_expression(rng, depth=3)
+            for _ in range(4)
+        )
+        values = {"a": 1.2 - 0.3j, "b": 0.8, "c": 0.1}
+        values |= {"x": 0.7, "y": 1.9, "z": -0.4}
+        top_expression, constants = separate_constants(
+            expression,
+            free_symbols={a, b},
+            complex_symbols={a},
+        )
+        assert all({a, b}.isdisjoint(k.free_symbols) for k in constants.values())
+        columns = {str(k): _evaluate(v, values) for k, v in constants.items()}
+        result = _evaluate(top_expression, {**values, **columns})
+        expected = _evaluate(expression, values)
+        np.testing.assert_allclose(result, expected, rtol=1e-9, atol=1e-11)
+
+
+def _create_random_expression(rng: random.Random, depth: int) -> sp.Expr:
+    if depth == 0:
+        return rng.choice([a, b, c, x, y, z, sp.I, sp.Integer(-2), sp.Rational(1, 3)])
+    args = [_create_random_expression(rng, depth - 1) for _ in range(3)]
+    create = rng.choice([
+        sp.Add,
+        sp.Add,
+        sp.Mul,
+        sp.Mul,
+        lambda *args: sp.sin(args[0] / 5),
+        lambda *args: sp.Abs(args[0] - args[1]) ** 2,
+        lambda *args: args[0] / (sp.Abs(args[1]) + 1),
+        lambda *args: sp.conjugate(args[0]) * args[1],
+    ])
+    return create(*args)
+
+
+def _evaluate(expression: sp.Expr, values: dict[str, Any]) -> np.ndarray:
+    return create_function(expression, "numpy", use_cse=False)(values)
 
 
 @pytest.mark.parametrize("backend", BACKENDS)
