@@ -18,7 +18,7 @@ from tensorwaves.interface import (
 )
 
 from ._data_sample import finalize_progress_bar
-from ._event_pool import create_event_pool, get_maximum
+from ._event_pool import create_event_pool, get_maximum, get_real_part
 from .phasespace import PhaseSpaceGenerator as PhaseSpaceGenerator
 from .phasespace import WeightedPhaseSpaceGenerator as WeightedPhaseSpaceGenerator
 from .rng import JAXUniformRNG as JAXUniformRNG
@@ -106,7 +106,9 @@ class IntensityDistributionGenerator(DataGenerator):
         current_max_intensity = 0.0
         while pool is None or len(pool) < size:
             domain = self.__generate_domain(rng)
-            intensities = self.__function(self.__domain_transformer(domain))
+            intensities = get_real_part(
+                self.__function(self.__domain_transformer(domain))
+            )
             bunch_max = get_maximum(intensities)
             if pool is None:
                 pool = create_event_pool(domain, intensities, size)
