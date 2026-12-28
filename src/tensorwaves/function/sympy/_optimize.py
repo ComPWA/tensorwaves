@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import itertools
 import math
-from collections import Counter
+from collections import Counter, defaultdict
+from dataclasses import dataclass, field
 from functools import reduce
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -273,14 +274,15 @@ def _separate(
     expression: sp.Expr, free_symbols: Collection[sp.Basic], keep_shared_sums: bool
 ) -> tuple[sp.Expr, dict[sp.Symbol, sp.Expr]] | None:
     used_names = _find_symbol_names(expression)
-    separator, top_expression = None, expression
-    for _ in range(3):  # to find shared factors, their numbers, and to use both
-        separator = _ConstantSeparator(
-            free_symbols, used_names, separator, keep_shared_sums
-        )
-        top_expression = separator.rebuild(expression)
-        if keep_shared_sums and not separator.has_shared_sums:
+    usage = _Usage()
+    for _ in range(_N_USAGE_PASSES):
+        counter = _ConstantSeparator(free_symbols, used_names, usage, keep_shared_sums)
+        counter.rebuild(expression)
+        usage = counter.found_usage
+        if keep_shared_sums and not usage.has_shared_sums:
             return None
+    separator = _ConstantSeparator(free_symbols, used_names, usage, keep_shared_sums)
+    top_expression = separator.rebuild(expression)
     substitutions, constants = {}, {}
     remaining_symbols = find_free_symbols(top_expression)
     for constant, symbol in separator.constants.items():
@@ -294,6 +296,15 @@ def _separate(
         constants[re] = RealPart(constant)
         constants[im] = ImaginaryPart(constant)
     return replace_symbols(top_expression, substitutions), constants  # ty:ignore[invalid-explicit-return]
+
+
+_N_USAGE_PASSES = 2
+"""Number of passes needed to find out how the constants are used.
+
+The first pass finds the sums and factors that are shared. Splitting these off changes
+the remaining constants, so a second pass is needed to find the numbers by which those
+are multiplied.
+"""
 
 
 def _find_symbol_names(expression: sp.Basic) -> set[str]:
@@ -425,24 +436,57 @@ class ImaginaryPart(_Unevaluated):
     _original = sp.im
 
 
+@dataclass
+class _Usage:
+    """Where constants appear in an expression, which determines how to combine them."""
+
+    sum_multipliers: defaultdict[sp.Basic, set[sp.Expr]] = field(
+        default_factory=lambda: defaultdict(set)
+    )
+    """The constants by which each sum is multiplied."""
+    real_factors: defaultdict[sp.Expr, set[sp.Expr]] = field(
+        default_factory=lambda: defaultdict(set)
+    )
+    """The real constants by which each complex constant is multiplied."""
+    numbers: defaultdict[sp.Expr, set[sp.Expr]] = field(
+        default_factory=lambda: defaultdict(set)
+    )
+    """The numbers by which each constant is multiplied."""
+
+    @property
+    def has_shared_sums(self) -> bool:
+        return any(map(self.is_shared_sum, self.sum_multipliers))
+
+    def is_shared_sum(self, node: sp.Basic) -> bool:
+        return len(self.sum_multipliers.get(node, ())) > 1
+
+    def is_shared_factor(self, constant: sp.Expr) -> bool:
+        return len(self.real_factors.get(constant, ())) > 1
+
+    def has_one_number(self, constant: sp.Expr) -> bool:
+        return len(self.numbers.get(constant, ())) == 1
+
+
 class _ConstantSeparator:
+    """Rebuild an expression with its constants substituted by symbols.
+
+    :param usage: How the constants are used according to a previous pass. This decides
+        which constants are combined.
+    """
+
     def __init__(
         self,
         free_symbols: Collection[sp.Basic],
         used_names: Collection[str],
-        previous: _ConstantSeparator | None = None,
-        keep_shared_sums: bool = False,
+        usage: _Usage,
+        keep_shared_sums: bool,
     ) -> None:
         self.constants: dict[sp.Basic, sp.Symbol] = {}
+        self.found_usage = _Usage()
+        """How the constants are used in this pass, as input for the next one."""
         self.__free_symbols = set(free_symbols)
-        self.__previous = previous
+        self.__usage = usage
         self.__keep_shared_sums = keep_shared_sums
-        self.multipliers: dict[sp.Basic, set[sp.Expr]] = {}
-        """The constants by which each sum is multiplied."""
-        self.real_factors: dict[sp.Expr, set[sp.Expr]] = {}
-        """The real constants by which each complex constant is multiplied."""
-        self.numbers: dict[sp.Expr, set[sp.Expr]] = {}
-        """The numbers by which each constant is multiplied."""
         self.__kinds: dict[sp.Basic, tuple[bool, bool, bool]] = {}
         self.__symbols = _generate_symbols(used_names)
         self.__rebuilt: dict[sp.Basic, sp.Basic] = {}
@@ -520,10 +564,6 @@ class _ConstantSeparator:
             return {sp.Mul(f, *free): sp.Mul(k, *constant) for f, k in sums[0].items()}
         return {self.rebuild(node): sp.S.One}  # ty:ignore[invalid-explicit-return]
 
-    @property
-    def has_shared_sums(self) -> bool:
-        return any(len(constants) > 1 for constants in self.multipliers.values())
-
     def __is_shared(
         self, node: sp.Mul, factors: list[dict[sp.Expr, sp.Expr]], constant: sp.Expr
     ) -> bool:
@@ -531,10 +571,8 @@ class _ConstantSeparator:
         if not (self.__keep_shared_sums and self.__get_kind(constant)[1]):
             return False
         i = next(i for i, terms in enumerate(factors) if len(terms) > 1)
-        self.multipliers.setdefault(node.args[i], set()).add(constant)
-        if self.__previous is None:
-            return False
-        return len(self.__previous.multipliers.get(node.args[i], ())) > 1
+        self.found_usage.sum_multipliers[node.args[i]].add(constant)
+        return self.__usage.is_shared_sum(node.args[i])
 
     def __combine(self, terms: dict[sp.Expr, sp.Expr]) -> sp.Expr:
         R"""Compute :math:`\sum_j P_j K_j`, combining proportional :math:`K_j`."""
@@ -559,10 +597,8 @@ class _ConstantSeparator:
         real_factor = sp.Mul(*(f for f in factors if not self.is_complex(f)))
         if complex_factor == 1:
             return sp.S.One, constant
-        self.real_factors.setdefault(complex_factor, set()).add(real_factor)
-        if self.__previous is None:
-            return sp.S.One, constant
-        if len(self.__previous.real_factors.get(complex_factor, ())) <= 1:
+        self.found_usage.real_factors[complex_factor].add(real_factor)
+        if not self.__usage.is_shared_factor(complex_factor):
             return sp.S.One, constant
         return self.__substitute(complex_factor), real_factor  # ty:ignore[invalid-explicit-return]
 
@@ -570,7 +606,7 @@ class _ConstantSeparator:
         self, constant: sp.Expr, free: list[tuple[sp.Expr, sp.Expr]]
     ) -> sp.Expr:
         if len(free) > 1:
-            self.numbers.setdefault(constant, set()).add(sp.S.One)
+            self.found_usage.numbers[constant].add(sp.S.One)
             factor = sp.Add(*(sp.Mul(number, term) for number, term in free))
             return sp.Mul(self.__substitute(constant), factor)  # ty:ignore[invalid-argument-type]
         ((number, term),) = free
@@ -580,8 +616,8 @@ class _ConstantSeparator:
         if not self.__get_kind(constant)[1]:
             return sp.Mul(number, constant, term)
         size *= sign
-        self.numbers.setdefault(constant, set()).add(size)
-        if self.__previous and len(self.__previous.numbers.get(constant, ())) == 1:
+        self.found_usage.numbers[constant].add(size)
+        if self.__usage.has_one_number(constant):
             return sp.Mul(sign, unit, self.__substitute(size * constant), term)  # ty:ignore[invalid-argument-type]
         return sp.Mul(number, self.__substitute(constant), term)  # ty:ignore[invalid-argument-type]
 
