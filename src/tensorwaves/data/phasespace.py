@@ -82,7 +82,6 @@ class PhaseSpaceGenerator(DataGenerator):
 
         .. seealso::
 
-            :ref:`amplitude-analysis:2.1 Generate phase space sample` and
             :doc:`/amplitude-analysis/phase-space`
         """
         progress_bar = tqdm(
@@ -140,7 +139,7 @@ class WeightedPhaseSpaceGenerator(DataGenerator):
 
     .. seealso::
 
-        :ref:`amplitude-analysis:2.2 Generate intensity-based sample`
+        :doc:`/amplitude-analysis/phase-space`
     """
 
     def __init__(
@@ -202,6 +201,7 @@ class EvtGenPhaseSpaceGenerator(DataGenerator):
 
     .. seealso::
 
+        :ref:`amplitude-analysis:2.1 Generate phase space sample` and
         :doc:`/amplitude-analysis/phase-space`
     """
 

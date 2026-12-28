@@ -55,7 +55,7 @@ pip install tensorwaves[all]  # all runtime dependencies
 
 The `phsp` and `pwa` extras generate phase space samples with NumPy and do not install TensorFlow. To generate them with TensorFlow or JAX, install the `tf` or `jax` extra as well and select it with the `backend` argument of {class}`.PhaseSpaceGenerator` or {class}`.WeightedPhaseSpaceGenerator`.
 
-To generate phase space samples with [EvtGen](https://gitlab.cern.ch/evtgen/evtgen) instead of `phasespace`, install [`pyevtgen`](https://github.com/redeboer/pyevtgen-test) with the `evtgen` extra and use {class}`.EvtGenPhaseSpaceGenerator`. This package is not yet on PyPI and is available from [its package index](https://redeboer.github.io/pyevtgen-test):
+The examples in this documentation generate phase space samples with [EvtGen](https://gitlab.cern.ch/evtgen/evtgen). To do the same, install [`pyevtgen`](https://github.com/redeboer/pyevtgen-test) with the `evtgen` extra and use {class}`.EvtGenPhaseSpaceGenerator`. This package is not yet on PyPI and is available from [its package index](https://redeboer.github.io/pyevtgen-test):
 
 ```shell
 uv pip install "tensorwaves[evtgen]" --index https://redeboer.github.io/pyevtgen-test/simple
