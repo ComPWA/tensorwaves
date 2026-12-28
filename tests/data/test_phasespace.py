@@ -159,6 +159,7 @@ def describe_PhaseSpaceGenerator():
             )
             phsp = generator.generate(1_000, TFUniformRealNumberGenerator(seed=0))
             assert set(phsp) == {"p0", "p1", "p2", "p3"}
+            phsp = {key: np.asarray(momenta) for key, momenta in phsp.items()}
             total = sum(phsp.values())
             assert pytest.approx(total) == np.broadcast_to([3.0, 0, 0, 0], (1_000, 4))
             for momenta in phsp.values():
@@ -181,14 +182,14 @@ def describe_PhaseSpaceGenerator():
 
         def it_needs_fewer_bunches(monkeypatch: pytest.MonkeyPatch):
             n_calls = []
-            original_generate = WeightedPhaseSpaceGenerator._generate_on_device
+            original_generate = WeightedPhaseSpaceGenerator.generate
 
             def counted_generate(self, size, rng):
                 n_calls[-1] += 1
                 return original_generate(self, size, rng)
 
             monkeypatch.setattr(
-                WeightedPhaseSpaceGenerator, "_generate_on_device", counted_generate
+                WeightedPhaseSpaceGenerator, "generate", counted_generate
             )
             five_pions = dict.fromkeys(range(5), 0.1396)
             for adaptive_max_weight in [False, True]:
@@ -321,7 +322,7 @@ def describe_backend():
     @pytest.mark.parametrize(
         "rng_type", [NumpyUniformRNG, TFUniformRealNumberGenerator, JAXUniformRNG]
     )
-    def it_returns_reproducible_numpy_arrays(backend, rng_type):
+    def it_returns_reproducible_arrays_of_the_backend(backend, rng_type):
         generator = PhaseSpaceGenerator(
             initial_state_mass=3.0,
             final_state_masses=masses,
@@ -332,10 +333,10 @@ def describe_backend():
         sample2 = generator.generate(10, rng_type(seed=0))
         assert set(sample1) == {"p0", "p1", "p2"}
         for key, momenta in sample1.items():
-            assert isinstance(momenta, np.ndarray)
+            assert type(momenta).__module__.split(".")[0].startswith(backend[:3])
             assert momenta.shape == (10, 4)
-            assert pytest.approx(momenta) == sample2[key]
-        total_energy = sum(p[:, 0] for p in sample1.values())
+            np.testing.assert_allclose(np.asarray(momenta), np.asarray(sample2[key]))
+        total_energy = sum(np.asarray(p)[:, 0] for p in sample1.values())
         assert pytest.approx(total_energy) == np.full(10, 3.0)
 
     @pytest.mark.parametrize("backend", ["numpy", "tensorflow", "jax"])
