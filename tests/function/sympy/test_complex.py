@@ -37,14 +37,16 @@ EXPRESSIONS = [
 def describe_create_function():
     @pytest.mark.parametrize("backend", BACKENDS)
     @pytest.mark.parametrize("dtype", ["complex128", "float64"])
-    @pytest.mark.parametrize("parameter", [1.5, 1.5 - 0.5j])
+    @pytest.mark.parametrize(
+        "parameter", [1.5, 1.5 - 0.5j, np.full(3, 1.5), np.full(3, 1.5 - 0.5j)], ids=str
+    )
     @pytest.mark.parametrize(
         "expression",
         EXPRESSIONS,
         ids=str,
     )
     def it_evaluates_the_same_without_optimization(
-        backend: str, dtype: str, parameter: complex, expression: sp.Expr
+        backend: str, dtype: str, parameter: complex | np.ndarray, expression: sp.Expr
     ):
         columns = {
             "x": np.array([0.5, 1.1, 2.3], dtype) * (1 + 0.2j if "c" in dtype else 1),
@@ -59,36 +61,6 @@ def describe_create_function():
 
 
 def describe_split_complex_numbers():
-    @pytest.mark.parametrize(
-        "scalar_symbols", [(), (a, b, c)], ids=["arrays", "scalars"]
-    )
-    @pytest.mark.parametrize("complex_symbols", [(), (a,), (a, x)], ids=str)
-    @pytest.mark.parametrize("expression", EXPRESSIONS, ids=str)
-    def it_does_not_change_the_result(
-        expression: sp.Expr,
-        complex_symbols: tuple[sp.Symbol, ...],
-        scalar_symbols: tuple[sp.Symbol, ...],
-    ):
-        values = {
-            "a": 1.5 - 0.5j if a in complex_symbols else 1.5,
-            "b": 1.2,
-            "c": 0.3,
-            "x": np.array([0.5, 1.1, 2.3]) * (1 + 0.2j if x in complex_symbols else 1),
-            "y": np.array([0.7, 1.9, 3.1]),
-        }
-        assignments, result = split_complex_numbers(
-            expression, complex_symbols, scalar_symbols
-        )
-
-        def evaluate(expr: sp.Expr) -> np.ndarray:
-            with np.errstate(invalid="ignore"):
-                return create_function(expr, "numpy", use_cse=False)(values)
-
-        expected = evaluate(expression)
-        for symbol, definition in assignments:
-            values[str(symbol)] = evaluate(definition)
-        np.testing.assert_allclose(evaluate(result), expected, rtol=1e-12, atol=1e-14)
-
     def it_leaves_only_real_numbers_in_an_intensity():
         expression = sp.Abs(a * create_breit_wigner(x, b, c) + y * sp.I) ** 2
         assignments, result = split_complex_numbers(expression)
