@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import itertools
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -90,6 +91,27 @@ def describe_IntensityDistributionGenerator():
         assert len(x_data[x_data >= 0]) == size
         assert pytest.approx(len(x_data[x_data >= 0.5]) / size, abs=0.01) == 0.5
 
+    def it_scales_all_bunches_to_the_same_maximum_intensity():
+        class AlternatingGenerator(DataGenerator):
+            """Generates bunches that only contain ``x=1`` or only ``x=0.5``."""
+
+            def __init__(self) -> None:
+                self.__values = itertools.cycle([1.0, 0.5])
+
+            def generate(self, size: int, rng: RealNumberGenerator) -> DataSample:
+                return {"x": np.full(size, next(self.__values))}
+
+        class LinearDistribution(Function[DataSample, Array]):
+            def __call__(self, data: DataSample) -> Array:
+                return data["x"]
+
+        generator = IntensityDistributionGenerator(
+            AlternatingGenerator(), LinearDistribution(), bunch_size=1_000
+        )
+        # Stops after a pair of bunches, which contributes 1000 * (1 + 0.5) / 1.05 events
+        x = generator.generate(28_500, NumpyUniformRNG(seed=0))["x"]
+        assert pytest.approx(np.mean(x == 1.0), abs=0.02) == 2 / 3
+
     @pytest.mark.parametrize("device", ["cpu", "cuda"])
     def it_accepts_functions_that_return_torch_tensors(device: str):
         import torch
@@ -139,7 +161,7 @@ def describe_IntensityDistributionGenerator():
         assert (received_types == {np.ndarray}) is is_numpy
 
     @pytest.mark.tensorflow
-    def it_reproduces_the_phase_space_for_a_flat_intensity():
+    def it_selects_from_the_same_phase_space_for_a_flat_intensity():
         sample_size = 5
         initial_state_mass = 3.0
         final_state_masses = {0: 0.135, 1: 0.135, 2: 0.135}
@@ -150,15 +172,17 @@ def describe_IntensityDistributionGenerator():
             domain_transformer=IdentityTransformer(),
         )
         phsp = phsp_generator.generate(
-            sample_size, rng=TFUniformRealNumberGenerator(seed=0)
+            10 * sample_size, rng=TFUniformRealNumberGenerator(seed=0)
         )
         data = data_generator.generate(
             sample_size, rng=TFUniformRealNumberGenerator(seed=0)
         )
         assert set(phsp) == {f"p{i}" for i in final_state_masses}
         assert set(phsp) == set(data)
+        selected = np.isin(phsp["p0"][:, 0], data["p0"][:, 0])
+        assert selected.sum() == sample_size
         for i in phsp:
-            assert pytest.approx(phsp[i]) == data[i]
+            assert pytest.approx(phsp[i][selected]) == data[i]
 
 
 def describe_generate_without_progress_bar():
