@@ -534,19 +534,18 @@ def prepare_caching(
     parameters: Mapping[sp.Basic, ParameterValue],
     free_parameters: Iterable[sp.Basic],
 ) -> tuple[sp.Expr, dict[sp.Basic, sp.Expr]]:
-    """Prepare an expression for optimizing with caching.
+    R"""Prepare an expression for optimizing with caching.
 
     When fitting a `.ParametrizedFunction`, only the values of its free
-    `.ParametrizedFunction.parameters` change between iterations. This allows for an
-    optimization: all sub-expressions that are unaffected by these free parameters can
-    be cached as a constant `.DataSample`. The strategy here is to create a top
-    expression that contains only the parameters that are to be optimized.
+    `.ParametrizedFunction.parameters` change between iterations. Everything that does
+    not depend on these free parameters can be cached as a constant `.DataSample`.
 
-    Along with :func:`extract_constant_sub_expressions`, this function prepares a
-    `sympy.Expr <sympy.core.expr.Expr>` for this caching procedure. The function returns
-    a top expression where the constant sub-expressions have been substituted by new
-    symbols :math:`f_i` for each substituted sub-expression and a `dict` that gives the
-    sub-expressions that those symbols represent.
+    Each sum in the expression is written as :math:`\sum_j P_j K_j`, where the
+    :math:`K_j` do not depend on the free parameters, so that each :math:`K_j` can be
+    cached as a whole. The function returns a top expression in which the :math:`K_j`
+    are substituted by new symbols, and a `dict` with the sub-expressions that those
+    symbols represent. The symbols are named ``f0``, ``f1``, …, or ``f0_re`` and
+    ``f0_im`` for the real and imaginary part of a complex :math:`K_j`.
 
     The top expression can be given to :func:`create_parametrized_function`, while the
     `dict` of sub-expressions can be given to a `.SympyDataTransformer.from_sympy`.

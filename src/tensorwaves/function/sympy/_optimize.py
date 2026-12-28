@@ -1,7 +1,6 @@
-"""Rewrite expressions such that fewer and cheaper operations are needed to compute them.
+"""Rewrite expressions so that they need fewer and cheaper operations.
 
-The functions in this module change the order of operations, but not the mathematical
-result. They are used to select the constants that can be cached.
+The rewritten expressions are mathematically equal to the original ones.
 """
 
 # cspell:ignore coeff torchcode
@@ -45,7 +44,7 @@ This is how numerical backends define them. For SymPy, :math:`\\log(-1)` is comp
 def replace_symbols(
     expression: sp.Basic, replacements: Mapping[sp.Basic, sp.Basic]
 ) -> sp.Basic:
-    """Do the same as `~sympy.core.basic.Basic.xreplace`, but visit equal nodes once.
+    """Like `~sympy.core.basic.Basic.xreplace`, but visit equal nodes only once.
 
     >>> x, y = sp.symbols("x y")
     >>> replace_symbols((x + 1) ** 2 + sp.sin(x + 1), {x: y})
@@ -69,7 +68,7 @@ def replace_symbols(
 
 
 def find_free_symbols(expression: sp.Basic) -> set[sp.Basic]:
-    """Do the same as ``free_symbols``, but visit equal nodes once.
+    """Like `~sympy.core.basic.Basic.free_symbols`, but visit equal nodes only once.
 
     >>> x, y = sp.symbols("x y")
     >>> find_free_symbols(sp.Sum(x * y, (x, 0, 2)))
@@ -91,10 +90,10 @@ def find_free_symbols(expression: sp.Basic) -> set[sp.Basic]:
 
 
 def _defines_free_symbols(cls: type[sp.Basic]) -> type:
-    """Get the class that a node inherits ``free_symbols`` from.
+    """Get the class from which ``cls`` inherits ``free_symbols``.
 
-    The attribute of the class itself cannot be compared, because the metaclass of SymPy
-    functions has a property with the same name.
+    Comparing ``cls.free_symbols`` does not work for SymPy functions, because their
+    metaclass has a property with the same name.
     """
     return next(base for base in cls.__mro__ if "free_symbols" in vars(base))
 
@@ -102,8 +101,8 @@ def _defines_free_symbols(cls: type[sp.Basic]) -> type:
 def normalize_signs(expression: sp.Expr) -> sp.Expr:
     """Write sums that only differ by their sign in the same way.
 
-    SymPy sees :math:`a-b` and :math:`b-a` as different expressions, so that everything
-    that is derived from them would be computed twice.
+    SymPy treats :math:`a-b` and :math:`b-a` as unrelated expressions, so that both
+    would be computed.
 
     >>> a, b, c = sp.symbols("a b c")
     >>> normalize_signs(c / (a - b) + (b - a) ** 2)
@@ -114,7 +113,7 @@ def normalize_signs(expression: sp.Expr) -> sp.Expr:
     known: dict[sp.Basic, tuple[int, sp.Basic]] = {}
 
     def visit(node: sp.Basic) -> tuple[int, sp.Basic]:
-        """Get the sign and the remainder of a node."""
+        """Split a node into its sign and the remainder."""
         if not node.args:
             if node.is_Number and node.is_negative:
                 return -1, -node  # ty:ignore[unsupported-operator]
@@ -144,11 +143,9 @@ def normalize_signs(expression: sp.Expr) -> sp.Expr:
 
 
 def _rebuild(node: sp.Basic, args: Sequence[sp.Basic]) -> sp.Basic:
-    """Create a node with other arguments, but do not take factors out of `~.Abs`.
+    """Create a node with other arguments, but do not evaluate `~.Abs`.
 
-    SymPy does so for symbols that are declared real. The result would then have a
-    complex data type if their values have one, which `~.Abs` prevents. It is also slow
-    for large arguments.
+    See `AbsoluteValue` for the reason. Evaluation is also slow for large arguments.
     """
     if isinstance(node, sp.Abs):
         return sp.Abs(*args, evaluate=False)
@@ -156,7 +153,7 @@ def _rebuild(node: sp.Basic, args: Sequence[sp.Basic]) -> sp.Basic:
 
 
 def collect_common_factors(expression: sp.Expr) -> sp.Expr:
-    """Take factors that several terms of a sum have in common out of that sum.
+    """Factor out what several terms of a sum have in common.
 
     >>> a, b, c, x, y = sp.symbols("a b c x y")
     >>> collect_common_factors(a * x + b * x + c * y)
@@ -187,7 +184,7 @@ def _split_factors(term: sp.Expr) -> tuple[sp.Expr, tuple[sp.Expr, ...]]:
 
 
 def _factor_terms(terms: list[tuple[sp.Expr, tuple[sp.Expr, ...]]]) -> sp.Expr:
-    """Repeatedly take out the factor that appears in most terms."""
+    """Repeatedly factor out the factor that appears in most terms."""
     counts = Counter(factor for _, factors in terms for factor in factors)
     most_common = max(counts.values(), default=0)
     if most_common <= 1:
@@ -209,19 +206,43 @@ def separate_constants(
     free_symbols: Collection[sp.Basic],
     complex_symbols: Collection[sp.Basic] = (),
 ) -> tuple[sp.Expr, dict[sp.Symbol, sp.Expr]]:
-    r"""Substitute the parts of an expression that do not depend on the free symbols.
+    R"""Substitute the parts of an expression that do not depend on the free symbols.
 
-    Every sum is written as :math:`\sum_j P_j K_j`, where only :math:`P_j` depends on
-    the free symbols, with as few different :math:`K_j` as possible. Each :math:`K_j` is
-    then substituted by one new symbol, or by two for its real and imaginary part.
+    Every sum in the expression is written as
 
-    A sum can be multiplied by several constants, for instance by the elements of a
-    rotation matrix. Multiplying each :math:`K_j` by all of them saves operations if
-    their products can be added, but otherwise only results in more :math:`K_j`. The
-    cheapest of both options is selected.
+    .. math::
+
+        \sum_j P_j K_j,
+
+    where the :math:`K_j` do not depend on the free symbols. The following rules are
+    applied from the innermost sums and products outwards:
+
+    1. A term without free symbols is :math:`1 \cdot K`. A term with only free symbols
+       is :math:`P \cdot 1`.
+    2. Adding two sums adds the constants that belong to the same :math:`P_j`: :math:`P
+       K + P K' = P (K + K')`.
+    3. Multiplying a sum by one term multiplies each of its terms: :math:`P K \sum_j P_j
+       K_j = \sum_j (P P_j) (K K_j)`.
+    4. A product of several sums is not expanded, because sums of :math:`m` and
+       :math:`n` terms would result in :math:`mn` terms. Each of these sums becomes a
+       factor of :math:`P` instead.
+    5. The arguments of other functions, such as :math:`\sin`, are rewritten separately.
+       The function itself becomes a factor of :math:`P` if it depends on free symbols.
+    6. Terms with proportional constants are combined: :math:`P_1 K + P_2 (c K) = (P_1 +
+       c P_2) K` for a number :math:`c`.
+
+    Each remaining :math:`K_j` is substituted by one new symbol, or by two for its real
+    and imaginary part if it is complex. By rules 4 and 5, :math:`P_j` can contain such
+    symbols as well.
+
+    Rule 3 does not always save operations. If a sum of :math:`n` terms appears in
+    products with :math:`m` different constants, it results in up to :math:`mn`
+    different :math:`K_j` instead of :math:`m + n`. The expression is therefore also
+    formulated without applying rule 3 to such sums, and the option with the lowest
+    estimated cost is returned.
 
     :param complex_symbols: The free symbols that have a complex value. This is only
-        used to select the cheapest option.
+        used to estimate the cost.
 
     >>> a, b, x, y, z = sp.symbols("a b x y z")
     >>> expression = z * (a * x + b * y) + sp.sin(z) * (a * y + b * x)
@@ -324,8 +345,8 @@ def _count_operations(node: sp.Basic) -> int:
 class _Unevaluated(sp.Function):
     """Function that SymPy does not simplify or expand.
 
-    It is not a subclass of the original function, because the code printers and
-    :func:`~sympy.simplify.cse_main.cse` would then evaluate it nevertheless.
+    This is not a subclass of the original function, because code printers and
+    :func:`~sympy.simplify.cse_main.cse` evaluate such subclasses.
     """
 
     _original: type[sp.Function]
@@ -342,10 +363,10 @@ class _Unevaluated(sp.Function):
 
 
 class AbsoluteValue(_Unevaluated):
-    """Absolute value of which the argument stays in one piece.
+    """Absolute value from which SymPy does not take out factors.
 
-    SymPy takes factors that are declared real out of `~.Abs`, but they can still have
-    complex values. The result would then be complex as well.
+    SymPy rewrites :math:`|xy|` as :math:`x|y|` if :math:`x` is declared nonnegative.
+    The result is then complex if the data for :math:`x` has a complex data type.
     """
 
     _original = sp.Abs
@@ -354,10 +375,10 @@ class AbsoluteValue(_Unevaluated):
 class RealPart(_Unevaluated):
     """Real part that is not computed symbolically.
 
-    SymPy expands the argument of `~sympy.functions.elementary.complexes.re` every time
-    that an expression is rebuilt, for instance with
-    :meth:`~sympy.core.basic.Basic.xreplace` or when it is unpickled. This takes minutes
-    to hours for large expressions, such as the elements of an inverted matrix.
+    SymPy expands the argument of `~sympy.functions.elementary.complexes.re` whenever
+    the expression is rebuilt, for instance by :meth:`~sympy.core.basic.Basic.xreplace`
+    or by unpickling. This takes minutes to hours for large expressions, such as the
+    elements of an inverted matrix.
     """
 
     _original = sp.re
@@ -432,7 +453,7 @@ class _ConstantSeparator:
         return self.constants[constant]
 
     def __separate(self, node: sp.Expr) -> dict[sp.Expr, sp.Expr]:
-        """Write as sum of products, as mapping of each :math:`P_j` to its :math:`K_j`."""
+        R"""Map each :math:`P_j` to its :math:`K_j` for a node :math:`\sum_j P_j K_j`."""
         if self.__is_constant(node):
             return {sp.S.One: node}
         if not self.__get_kind(node)[1]:
@@ -474,7 +495,7 @@ class _ConstantSeparator:
         return len(self.__previous.multipliers.get(node.args[i], ())) > 1
 
     def __combine(self, terms: dict[sp.Expr, sp.Expr]) -> sp.Expr:
-        """Add the terms, of which those with the same constant are added first."""
+        R"""Compute :math:`\sum_j P_j K_j`, combining proportional :math:`K_j`."""
         grouped: dict[sp.Expr, list[tuple[sp.Expr, sp.Expr]]] = {}
         for free, constant in terms.items():
             coefficient, remainder = _split_coefficient(constant)
@@ -524,7 +545,7 @@ class _ConstantSeparator:
 
 
 def _add_terms(terms: list[sp.Expr]) -> sp.Expr:
-    """Add terms and take out the factors that they all have in common.
+    """Add terms and factor out what they all have in common.
 
     >>> x, y, z = sp.symbols("x y z")
     >>> _add_terms([x * z, 2 * y * z])
@@ -588,10 +609,10 @@ def split_complex_numbers(
 ) -> tuple[list[tuple[sp.Symbol, sp.Expr]], sp.Expr]:
     """Find common sub-expressions and write them in terms of real numbers.
 
-    This is an alternative for :func:`~sympy.simplify.cse_main.cse` that
-    :func:`~sympy.utilities.lambdify.lambdify` accepts as well. Most factors in an
-    amplitude are real, so that keeping real and imaginary parts apart avoids many
-    operations. Functions that cannot be split still get complex arguments.
+    This is an alternative to :func:`~sympy.simplify.cse_main.cse` that can also be
+    given to :func:`~sympy.utilities.lambdify.lambdify`. Most factors in an amplitude
+    are real, so separating real and imaginary parts avoids many operations. Functions
+    that cannot be split still get complex arguments.
 
     :param complex_symbols: Symbols that represent complex numbers. All other symbols
         are taken to be real.
@@ -765,7 +786,7 @@ class _Program:
         return re**2 + im**2
 
     def __combine(self, operation: type[sp.Expr], args: Iterable[sp.Expr]) -> sp.Expr:
-        """Add or multiply, starting with the numbers that are not an array."""
+        """Add or multiply, starting with the scalars."""
         args = list(operation.make_args(operation(*args)))  # ty:ignore[missing-attribute]
         scalars = [arg for arg in args if self.__is_scalar(arg)]
         if len(scalars) in {0, 1, len(args)}:
