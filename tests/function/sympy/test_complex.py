@@ -1,6 +1,4 @@
 # cspell:ignore errstate
-from __future__ import annotations
-
 import pickle  # ruff:ignore[suspicious-pickle-import]
 
 import numpy as np
@@ -66,6 +64,15 @@ def describe_split_complex_numbers():
         assignments, result = split_complex_numbers(expression)
         assert not any(e.has(sp.I, sp.Abs) for _, e in assignments)
         assert not result.has(sp.I, sp.Abs)
+
+    def it_multiplies_by_a_common_factor_once():
+        expression = a * x + b * x + c * x
+        assert split_complex_numbers(expression) == ([], x * (a + b + c))
+
+    def it_combines_scalars_before_arrays():
+        expression = a * b * x * y + sp.I * a * b * z
+        assignments, _ = split_complex_numbers(expression, scalar_symbols={a, b})
+        assert a * b in {value for _, value in assignments}
 
 
 @pytest.mark.parametrize("backend", BACKENDS)

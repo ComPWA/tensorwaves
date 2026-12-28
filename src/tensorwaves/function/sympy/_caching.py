@@ -3,7 +3,6 @@
 # cspell:ignore coeff
 from __future__ import annotations
 
-import itertools
 from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
@@ -12,15 +11,17 @@ import sympy as sp
 
 from ._complex import ImaginaryPart, RealPart, split_complex_numbers
 from ._tree import (
+    binds_symbols,
     find_free_symbols,
     find_symbol_names,
+    generate_symbols,
     normalize_signs,
     rebuild_node,
     replace_symbols,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Iterator
+    from collections.abc import Collection
 
 
 def separate_constants(
@@ -134,22 +135,6 @@ The first pass finds the sums and factors that are shared. Splitting these off c
 the remaining constants, so a second pass is needed to find the numbers by which those
 are multiplied.
 """
-
-
-def _generate_symbols(used_names: Collection[str]) -> Iterator[sp.Symbol]:
-    """Generate symbols that can also be split into a real and an imaginary part.
-
-    Names are compared instead of symbols, because data columns are identified by name,
-    whatever the assumptions of the symbol.
-
-    >>> symbols = _generate_symbols(used_names={"f0", "f2_re"})
-    >>> next(symbols), next(symbols)
-    (f1, f3)
-    """
-    for i in itertools.count():
-        name = f"f{i}"
-        if not {name, f"{name}_re", f"{name}_im"} & set(used_names):
-            yield sp.Symbol(name)
 
 
 _COLUMN_COST = 2.5
@@ -270,7 +255,7 @@ class _ConstantSeparator:
         self.__usage = usage
         self.__keep_shared_sums = keep_shared_sums
         self.__kinds: dict[sp.Basic, tuple[bool, bool, bool]] = {}
-        self.__symbols = _generate_symbols(used_names)
+        self.__symbols = generate_symbols(used_names)
         self.__rebuilt: dict[sp.Basic, sp.Basic] = {}
 
     def rebuild(self, node: sp.Basic) -> sp.Basic:
@@ -281,7 +266,7 @@ class _ConstantSeparator:
     def __rebuild(self, node: sp.Basic) -> sp.Basic:
         if self.__is_constant(node) and isinstance(node, sp.Expr):
             return self.__substitute(node)
-        if not node.args or isinstance(node, sp.Indexed) or _binds_symbols(node):
+        if not node.args or isinstance(node, sp.Indexed) or binds_symbols(node):
             return node
         if isinstance(node, (sp.Add, sp.Mul)) and node.is_commutative:
             return self.__combine(self.__separate(node))
@@ -292,7 +277,7 @@ class _ConstantSeparator:
         if node not in self.__kinds:
             if node in self.__free_symbols:
                 kind = True, False, False
-            elif _binds_symbols(node):
+            elif binds_symbols(node):
                 symbols = node.free_symbols
                 kind = (
                     not symbols.isdisjoint(self.__free_symbols),
@@ -331,7 +316,7 @@ class _ConstantSeparator:
             for arg in node.args:
                 for free, constant in self.__separate(arg).items():
                     terms.setdefault(free, []).append(constant)
-            return {free: _add_terms(constants) for free, constants in terms.items()}
+            return {free: sp.Add(*constants) for free, constants in terms.items()}
         if isinstance(node, sp.Mul):
             factors = [self.__separate(arg) for arg in node.args]
             sums = [terms for terms in factors if len(terms) > 1]
@@ -409,34 +394,6 @@ class _ConstantSeparator:
         if self.__usage.has_one_number(constant):
             return sp.Mul(sign, unit, self.__substitute(size * constant), term)  # ty:ignore[invalid-argument-type]
         return sp.Mul(number, self.__substitute(constant), term)  # ty:ignore[invalid-argument-type]
-
-
-def _binds_symbols(node: sp.Basic) -> bool:
-    """Whether a node defines symbols that have no meaning outside that node.
-
-    >>> i, x = sp.symbols("i x")
-    >>> _binds_symbols(sp.Sum(i * x, (i, 0, 2))), _binds_symbols(i * x)
-    (True, False)
-    """
-    return bool(getattr(node, "bound_symbols", ()))
-
-
-def _add_terms(terms: list[sp.Expr]) -> sp.Expr:
-    """Add terms and factor out what they all have in common.
-
-    >>> x, y, z = sp.symbols("x y z")
-    >>> _add_terms([x * z, 2 * y * z])
-    z*(x + 2*y)
-    """
-    if len(terms) == 1:
-        return terms[0]
-    factors = [sp.Mul.make_args(term) for term in terms]
-    common = set(factors[0]).intersection(*factors[1:])
-    common = {factor for factor in common if not factor.is_number}
-    if not common:
-        return sp.Add(*terms)
-    remainders = (sp.Mul(*(f for f in args if f not in common)) for args in factors)
-    return sp.Mul(*common, sp.Add(*remainders))
 
 
 def _split_coefficient(expression: sp.Expr) -> tuple[sp.Expr, sp.Expr]:
