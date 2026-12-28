@@ -6,6 +6,7 @@ The rewritten expressions are mathematically equal to the original ones.
 # cspell:ignore coeff torchcode
 from __future__ import annotations
 
+import itertools
 import math
 from collections import Counter
 from functools import reduce
@@ -14,7 +15,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 import sympy as sp
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Iterable, Mapping, Sequence
+    from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 
     from sympy.printing.printer import Printer
 
@@ -269,11 +270,11 @@ def separate_constants(
 def _separate(
     expression: sp.Expr, free_symbols: Collection[sp.Basic], keep_shared_sums: bool
 ) -> tuple[sp.Expr, dict[sp.Symbol, sp.Expr]] | None:
-    used_symbols = find_free_symbols(expression)
+    used_names = _find_symbol_names(expression)
     separator, top_expression = None, expression
     for _ in range(3):  # to find shared factors, their numbers, and to use both
         separator = _ConstantSeparator(
-            free_symbols, used_symbols, separator, keep_shared_sums
+            free_symbols, used_names, separator, keep_shared_sums
         )
         top_expression = separator.rebuild(expression)
         if keep_shared_sums and not separator.has_shared_sums:
@@ -291,6 +292,38 @@ def _separate(
         constants[re] = RealPart(constant)
         constants[im] = ImaginaryPart(constant)
     return replace_symbols(top_expression, substitutions), constants  # ty:ignore[invalid-explicit-return]
+
+
+def _find_symbol_names(expression: sp.Basic) -> set[str]:
+    """Find the names of all symbols, including bound symbols."""
+    names: set[str] = set()
+    visited: set[sp.Basic] = set()
+    remaining = [expression]
+    while remaining:
+        node = remaining.pop()
+        if node in visited:
+            continue
+        visited.add(node)
+        if isinstance(node, sp.Symbol):
+            names.add(node.name)
+        remaining.extend(arg for arg in node.args if isinstance(arg, sp.Basic))
+    return names
+
+
+def _generate_symbols(used_names: Collection[str]) -> Iterator[sp.Symbol]:
+    """Generate symbols that can also be split into a real and an imaginary part.
+
+    Names are compared instead of symbols, because data columns are identified by name,
+    whatever the assumptions of the symbol.
+
+    >>> symbols = _generate_symbols(used_names={"f0", "f2_re"})
+    >>> next(symbols), next(symbols)
+    (f1, f3)
+    """
+    for i in itertools.count():
+        name = f"f{i}"
+        if not {name, f"{name}_re", f"{name}_im"} & set(used_names):
+            yield sp.Symbol(name)
 
 
 _COLUMN_COST = 2.5
@@ -394,7 +427,7 @@ class _ConstantSeparator:
     def __init__(
         self,
         free_symbols: Collection[sp.Basic],
-        used_symbols: Collection[sp.Basic],
+        used_names: Collection[str],
         previous: _ConstantSeparator | None = None,
         keep_shared_sums: bool = False,
     ) -> None:
@@ -409,7 +442,7 @@ class _ConstantSeparator:
         self.numbers: dict[sp.Expr, set[sp.Expr]] = {}
         """The numbers by which each constant is multiplied."""
         self.__kinds: dict[sp.Basic, tuple[bool, bool, bool]] = {}
-        self.__symbols = sp.numbered_symbols("f", exclude=used_symbols)
+        self.__symbols = _generate_symbols(used_names)
         self.__rebuilt: dict[sp.Basic, sp.Basic] = {}
 
     def rebuild(self, node: sp.Basic) -> sp.Basic:

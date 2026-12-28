@@ -121,6 +121,13 @@ def describe_separate_constants():
         assert constant == x + y
         assert top_expression == sp.atan2(a, symbol)
 
+    @pytest.mark.parametrize("name", ["f0", "f0_re", "f0_im"])
+    def it_does_not_reuse_names_of_existing_symbols(name: str):
+        existing = sp.Symbol(name, real=True)
+        expression = a * sp.exp(sp.I * x) + b * existing
+        _, constants = separate_constants(expression, {a, b})
+        assert {str(symbol) for symbol in constants} == {"f1_re", "f1_im"}
+
     @pytest.mark.parametrize("free", [{a}, {a, b}, {a, b, c}])
     @pytest.mark.parametrize("backend", BACKENDS)
     def it_does_not_change_the_result(backend: str, free: set):
