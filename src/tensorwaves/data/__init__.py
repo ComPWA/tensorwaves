@@ -68,9 +68,13 @@ class IntensityDistributionGenerator(DataGenerator):
 
     If a `.PhaseSpaceGenerator` or `.WeightedPhaseSpaceGenerator` has the same backend
     as the ``domain_transformer``, or as the ``function`` if there is no transformer,
-    the generated sample consists of arrays of that backend. The events then stay on the
-    GPU if there is one. If the backends differ or are unknown, the four-momenta are
-    converted to NumPy and the generated sample consists of NumPy arrays.
+    the four-momenta are passed on as arrays of that backend. Otherwise, or if the
+    backends are unknown, they are first converted to NumPy.
+
+    The generated sample consists of JAX or TensorFlow arrays if both the four-momenta
+    and the intensities that the ``function`` returns are arrays of that backend. The
+    events then stay on the GPU if there is one. In all other cases, the generated
+    sample consists of NumPy arrays.
     """
 
     def __init__(
