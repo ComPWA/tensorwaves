@@ -268,6 +268,7 @@ def create_hessian(
     """
     import torch
 
+    @torch.inference_mode(mode=False)
     def hessian(coordinates: np.ndarray, *args: Any) -> np.ndarray:
         tensor = asarray(coordinates)
         use_single_rows = chunk_size is None and tensor.device.type == "cpu"
