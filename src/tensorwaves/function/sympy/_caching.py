@@ -9,7 +9,12 @@ from typing import TYPE_CHECKING
 
 import sympy as sp
 
-from ._complex import ImaginaryPart, RealPart, split_complex_numbers
+from ._complex import (
+    REAL_VALUED_FUNCTIONS,
+    ImaginaryPart,
+    RealPart,
+    split_complex_numbers,
+)
 from ._tree import (
     binds_symbols,
     find_free_symbols,
@@ -290,8 +295,10 @@ class _ConstantSeparator:
                 kind = False, isinstance(node, sp.Symbol), node is sp.I
             else:
                 kinds = list(map(self.__get_kind, node.args))
-                kind = tuple(map(any, zip(*kinds, strict=True)))
-            self.__kinds[node] = kind  # ty:ignore[invalid-assignment]
+                is_free, is_variable, is_complex = map(any, zip(*kinds, strict=True))
+                is_complex = is_complex and not isinstance(node, REAL_VALUED_FUNCTIONS)
+                kind = is_free, is_variable, is_complex
+            self.__kinds[node] = kind
         return self.__kinds[node]
 
     def is_complex(self, node: sp.Basic) -> bool:

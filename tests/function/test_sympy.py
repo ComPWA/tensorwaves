@@ -60,6 +60,34 @@ def describe_create_function():
         expected = np.array([3.0, 2.0]) + complex(factor) * np.array([0.25, 16.0])
         assert pytest.approx(np.asarray(function(data))) == expected
 
+    @pytest.mark.parametrize(
+        "real_expression",
+        [
+            sp.arg(z),
+            sp.Piecewise((x, x > 1), (y, True)),
+            sp.Piecewise((sp.re(z), sp.im(z) > 0), (y, True)),
+        ],
+    )
+    @pytest.mark.parametrize(
+        "backend", ["jax", "numba", "numpy", "tensorflow", "torch"]
+    )
+    def it_recognizes_real_arguments_in_a_complex_expression(
+        backend: str, real_expression: sp.Expr
+    ):
+        expression = sp.atan2(real_expression, y) + real_expression + z
+        data = {
+            "x": np.array([0.5, 2.0]),
+            "y": np.array([3.0, 4.0]),
+            "z": np.array([1 - 2j, -3 + 1j]),
+        }
+        function = create_function(expression, backend)
+        expected = [
+            complex(expression.subs({x: x_, y: y_, z: z_}))
+            for x_, y_, z_ in zip(data["x"], data["y"], data["z"], strict=True)
+        ]
+        inputs = {name: data[name] for name in function.argument_order}
+        assert pytest.approx(np.asarray(function(inputs))) == expected
+
 
 def describe_fast_lambdify():
     @pytest.mark.parametrize("backend", ["jax", "math", "numpy", "tensorflow", "torch"])
