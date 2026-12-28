@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 from tqdm.auto import tqdm
 
-from tensorwaves.config import _initialize_tensorflow, initialize
+from tensorwaves.config import _initialize_tensorflow
 from tensorwaves.function import ParametrizedBackendFunction, PositionalArgumentFunction
 from tensorwaves.function._backend import (
     get_backend_modules,
@@ -241,7 +241,7 @@ def _lambdify_normal_or_fast(  # ruff:ignore[too-many-parameters, too-many-posit
     )
 
 
-def lambdify(  # ruff:ignore[complex-structure, too-many-return-statements]
+def lambdify(  # ruff:ignore[complex-structure]
     expression: sp.Expr,
     symbols: Sequence[sp.Basic],
     backend: str,
@@ -351,25 +351,14 @@ def lambdify(  # ruff:ignore[complex-structure, too-many-return-statements]
 
     jit_compile = get_jit_compile_decorator(backend, use_jit)
     modules = get_backend_modules(backend)
-    if isinstance(backend, str):
-        if backend == "jax":
-            return jit_compile(create(jax_lambdify))
-        if backend == "numba":
-            return create(numba_lambdify)
-        if backend == "tensorflow":
-            return jit_compile(create(tensorflow_lambdify))
-        if backend == "torch":
-            return create(torch_lambdify)
-
-    if isinstance(backend, tuple):
-        if any("jax" in x.__name__ for x in backend):
-            initialize("jax")
-            return jit_compile(create(jax_lambdify))
-        if any("numba" in x.__name__ for x in backend):
-            return create(numba_lambdify)
-        if any("tensorflow" in x.__name__ or "tf" in x.__name__ for x in backend):
-            return jit_compile(create(tensorflow_lambdify))
-
+    if backend == "jax":
+        return jit_compile(create(jax_lambdify))
+    if backend == "numba":
+        return create(numba_lambdify)
+    if backend == "tensorflow":
+        return jit_compile(create(tensorflow_lambdify))
+    if backend == "torch":
+        return create(torch_lambdify)
     return jit_compile(create(default_lambdify))
 
 
