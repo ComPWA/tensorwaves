@@ -15,7 +15,7 @@ from tensorwaves.function._backend import raise_missing_module_error
 from tensorwaves.interface import FitResult
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Callable, Iterable, Mapping
     from pathlib import Path
 
     from rich.progress import Progress as RichProgress
@@ -425,12 +425,37 @@ class TFSummary(Callback):
             self.__stream.flush()
 
 
+_SPECIFICS_SERIALIZERS: dict[
+    str,
+    tuple[type, Callable[[Any], dict[str, Any]], Callable[[dict[str, Any]], Any]],
+] = {}
+
+
+def register_specifics_serializer(
+    name: str,
+    specifics_type: type,
+    dump: Callable[[Any], dict[str, Any]],
+    load: Callable[[dict[str, Any]], Any],
+) -> None:
+    """Let `.YAMLSummary` write and load a type of `.FitResult.specifics`.
+
+    :param name: Identifier of the type in the YAML file.
+    :param specifics_type: Type of the `.FitResult.specifics` to serialize.
+    :param dump: Convert the specifics to a mapping of plain Python objects. The key
+        ``"type"`` is reserved.
+    :param load: Create an object from the mapping that was returned by ``dump``. This
+        does not have to be an instance of ``specifics_type``.
+    """
+    _SPECIFICS_SERIALIZERS[name] = (specifics_type, dump, load)
+
+
 class YAMLSummary(Callback, Loadable):
     """Write current fit parameters and the estimator value to a YAML file.
 
-    Once the optimization has finished, the file contains all information in the
-    `.FitResult`, apart from its `~.FitResult.specifics`. Use :meth:`load_fit_result` to
-    load it again. Complex-valued parameters are written as Python-like strings, such as
+    Once the optimization has finished, the file contains the complete `.FitResult`. Its
+    `~.FitResult.specifics` are only written if a serializer is registered for them with
+    `.register_specifics_serializer`. Use :meth:`load_fit_result` to load the result
+    again. Complex-valued parameters are written as Python-like strings, such as
     ``1+2j``.
 
     :param filename: The name of output YAML file to write the logs to.
@@ -505,7 +530,9 @@ class YAMLSummary(Callback, Loadable):
     def load_fit_result(filename: Path | str) -> FitResult:
         """Load the `.FitResult` of a finished optimization.
 
-        The `~.FitResult.specifics` are not written to file and are therefore `None`.
+        The `~.FitResult.specifics` are what the registered serializer makes of them, or
+        `None` if there is no serializer for them.
+
         The `~.FitResult.execution_time` is NaN if the file was written with
         ``git_friendly=True``.
 
@@ -533,11 +560,7 @@ class YAMLSummary(Callback, Loadable):
             estimator_value=summary["estimator"]["value"],
             parameter_values=_parse_parameters(summary["parameters"]),
             iterations=summary.get("iterations"),
-            covariance=(
-                np.array(summary["covariance"], dtype=float)
-                if "covariance" in summary
-                else None
-            ),
+            specifics=_load_specifics(summary.get("specifics")),
             **optional_parameters,
         )
 
@@ -554,9 +577,24 @@ def _create_fit_result_entries(fit_result: FitResult) -> dict[str, Any]:
         entries["parameter_errors"] = _cast_parameters(fit_result.parameter_errors)
     if fit_result.initial_parameters is not None:
         entries["initial_parameters"] = _cast_parameters(fit_result.initial_parameters)
-    if fit_result.covariance is not None:
-        entries["covariance"] = [_MatrixRow(r) for r in fit_result.covariance.tolist()]
+    specifics = _dump_specifics(fit_result.specifics)
+    if specifics is not None:
+        entries["specifics"] = specifics
     return entries
+
+
+def _dump_specifics(specifics: Any) -> dict[str, Any] | None:
+    for name, (specifics_type, dump, _) in _SPECIFICS_SERIALIZERS.items():
+        if isinstance(specifics, specifics_type):
+            return {"type": name, **dump(specifics)}
+    return None
+
+
+def _load_specifics(entries: Mapping[str, Any] | None) -> Any | None:
+    if entries is None or entries["type"] not in _SPECIFICS_SERIALIZERS:
+        return None
+    _, _, load = _SPECIFICS_SERIALIZERS[entries["type"]]
+    return load({key: value for key, value in entries.items() if key != "type"})
 
 
 def _load_summary(filename: Path | str) -> dict[str, Any]:

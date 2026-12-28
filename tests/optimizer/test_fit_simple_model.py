@@ -163,7 +163,9 @@ def describe_optimize():
         for par in function.parameters:
             assert pytest.approx(yaml[par]) == result.parameter_values[par]
         loaded_result = YAMLSummary.load_fit_result(f"{callback_file}.yml")
-        assert loaded_result == attrs.evolve(result, specifics=None)
+        assert attrs.evolve(loaded_result, specifics=None) == attrs.evolve(
+            result, specifics=None
+        )
 
         assert pytest.approx(result.estimator_value, rel=5e-3) == original_nll
         if optimizer_type != ScipyMinimizer:

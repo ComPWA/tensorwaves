@@ -12,7 +12,7 @@ from yaml.constructor import ConstructorError
 
 from tensorwaves.interface import Estimator
 from tensorwaves.optimizer.callbacks import CallbackList, CSVSummary, YAMLSummary
-from tensorwaves.optimizer.minuit import Minuit2
+from tensorwaves.optimizer.minuit import Minuit2, MinuitSpecifics
 from tensorwaves.optimizer.scipy import ScipyMinimizer
 
 if TYPE_CHECKING:
@@ -124,26 +124,38 @@ def describe_YAMLSummary():
             assert result.initial_parameters == initial_parameters
             assert result.specifics is not None
             loaded = YAMLSummary.load_fit_result(filename)
-            assert loaded == attrs.evolve(result, specifics=None)
-            assert (loaded.covariance is None) == (optimizer_type is ScipyMinimizer)
+            assert attrs.evolve(loaded, specifics=None) == attrs.evolve(
+                result, specifics=None
+            )
+            assert (loaded.specifics is None) == (optimizer_type is ScipyMinimizer)
             assert loaded.initial_parameters is not None
             assert isinstance(loaded.initial_parameters["z"], complex)
 
-        def it_writes_each_row_of_the_covariance_matrix_on_one_line(tmp_path: Path):
+        def it_restores_the_covariance_matrix_of_minuit(tmp_path: Path):
             filename = tmp_path / "fit.yml"
             optimizer = Minuit2(callback=YAMLSummary(filename))
             result = optimizer.optimize(ComplexParabola(), {"z": 0j, "a": 1.0})
-            assert result.covariance is not None
-            assert result.covariance.shape == (3, 3)
-            assert result.parameter_errors is not None
-            z_error = result.parameter_errors["z"]
-            np.testing.assert_allclose(
-                np.sqrt(np.diag(result.covariance)),
-                [z_error.real, z_error.imag, result.parameter_errors["a"]],
-                rtol=1e-3,
+            assert result.specifics is not None
+            expected = result.specifics.covariance
+            loaded = YAMLSummary.load_fit_result(filename)
+            assert isinstance(loaded.specifics, MinuitSpecifics)
+            covariance = loaded.specifics.covariance
+            assert covariance is not None
+            assert covariance.shape == (3, 3)
+            assert covariance.to_dict() == expected.to_dict()
+            np.testing.assert_array_equal(
+                covariance.correlation(), expected.correlation()
             )
             _, matrix = filename.read_text().split("covariance:\n")
             assert len(matrix.splitlines()) == 3
+
+        def it_ignores_specifics_without_a_registered_serializer(tmp_path: Path):
+            filename = tmp_path / "fit.yml"
+            optimizer = Minuit2(callback=YAMLSummary(filename))
+            optimizer.optimize(ComplexParabola(), {"z": 0j, "a": 1.0})
+            content = filename.read_text()
+            filename.write_text(content.replace("iminuit.Minuit", "unknown"))
+            assert YAMLSummary.load_fit_result(filename).specifics is None
 
         def it_has_no_execution_time_if_git_friendly(tmp_path: Path):
             filename = tmp_path / "fit.yml"
