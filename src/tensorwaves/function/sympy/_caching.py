@@ -316,7 +316,7 @@ class _ConstantSeparator:
             for arg in node.args:
                 for free, constant in self.__separate(arg).items():
                     terms.setdefault(free, []).append(constant)
-            return {free: _add_terms(constants) for free, constants in terms.items()}
+            return {free: sp.Add(*constants) for free, constants in terms.items()}
         if isinstance(node, sp.Mul):
             factors = [self.__separate(arg) for arg in node.args]
             sums = [terms for terms in factors if len(terms) > 1]
@@ -394,24 +394,6 @@ class _ConstantSeparator:
         if self.__usage.has_one_number(constant):
             return sp.Mul(sign, unit, self.__substitute(size * constant), term)  # ty:ignore[invalid-argument-type]
         return sp.Mul(number, self.__substitute(constant), term)  # ty:ignore[invalid-argument-type]
-
-
-def _add_terms(terms: list[sp.Expr]) -> sp.Expr:
-    """Add terms and factor out what they all have in common.
-
-    >>> x, y, z = sp.symbols("x y z")
-    >>> _add_terms([x * z, 2 * y * z])
-    z*(x + 2*y)
-    """
-    if len(terms) == 1:
-        return terms[0]
-    factors = [sp.Mul.make_args(term) for term in terms]
-    common = set(factors[0]).intersection(*factors[1:])
-    common = {factor for factor in common if not factor.is_number}
-    if not common:
-        return sp.Add(*terms)
-    remainders = (sp.Mul(*(f for f in args if f not in common)) for args in factors)
-    return sp.Mul(*common, sp.Add(*remainders))
 
 
 def _split_coefficient(expression: sp.Expr) -> tuple[sp.Expr, sp.Expr]:
