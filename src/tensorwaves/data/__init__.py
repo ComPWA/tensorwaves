@@ -106,7 +106,6 @@ class IntensityDistributionGenerator(DataGenerator):
             domain = self.__generate_domain(rng)
             intensities = self.__function(self.__domain_transformer(domain))
             bunch_max = get_maximum(intensities)
-            random_intensities = rng(size=self.__bunch_size, max_value=bunch_max)
             if pool is None:
                 pool = create_event_pool(domain, intensities, size)
             if bunch_max > current_max_intensity:
@@ -121,6 +120,9 @@ class IntensityDistributionGenerator(DataGenerator):
                     # reset progress bar
                     progress_bar.update(n=-progress_bar.n)
                     continue
+            random_intensities = rng(
+                size=self.__bunch_size, max_value=current_max_intensity
+            )
             pool.add(domain, random_intensities, domain.get("weights", 1), intensities)
             progress_bar.update(n=len(pool) - progress_bar.n)
         finalize_progress_bar(progress_bar)
