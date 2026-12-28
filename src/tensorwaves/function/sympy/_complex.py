@@ -93,6 +93,18 @@ class ImaginaryPart(_Unevaluated):
     _original = sp.im
 
 
+REAL_VALUED_FUNCTIONS = (
+    AbsoluteValue,
+    ImaginaryPart,
+    RealPart,
+    sp.Abs,
+    sp.arg,
+    sp.im,
+    sp.re,
+)
+"""Functions that return a real number for any argument."""
+
+
 class _Parts(NamedTuple):
     """Real and imaginary part, and whether a backend would use a complex data type."""
 
@@ -205,6 +217,17 @@ class _Program:
         if isinstance(node, (sp.re, sp.im, RealPart, ImaginaryPart)):
             re, im, _ = self.split(node.args[0])
             return _Parts(re if isinstance(node, (sp.re, RealPart)) else im)
+        if isinstance(node, sp.arg):
+            return _Parts(self.__evaluate(node))
+        if isinstance(node, sp.Piecewise):
+            values, conditions = zip(*(pair.args for pair in node.args), strict=True)
+            branches = [self.split(value) for value in values]
+            if not any(branch.is_complex for branch in branches):
+                pairs = [
+                    (self.__name(branch.re), self.__compose_symbols(condition))
+                    for branch, condition in zip(branches, conditions, strict=True)
+                ]
+                return _Parts(sp.Piecewise(*pairs))
         return self.__split_result(node)
 
     def compose(self, parts: _Parts) -> sp.Expr:
@@ -213,10 +236,17 @@ class _Program:
 
     def __split_result(self, node: sp.Basic) -> _Parts:
         """Evaluate a function with complex numbers and split its result."""
-        arguments = {s: self.compose(self.split(s)) for s in node.free_symbols}
-        result = self.__name(node.xreplace(arguments))
+        result = self.__evaluate(node)
         parts = _Parts(RealPart(result), ImaginaryPart(result), is_complex=True)
         return self.__name_parts(parts)
+
+    def __evaluate(self, node: sp.Basic) -> sp.Expr:
+        return self.__name(self.__compose_symbols(node))  # ty:ignore[invalid-argument-type]
+
+    def __compose_symbols(self, node: sp.Basic) -> sp.Basic:
+        return node.xreplace({
+            s: self.compose(self.split(s)) for s in node.free_symbols
+        })
 
     def __add(self, terms: list[_Parts]) -> _Parts:
         return _Parts(

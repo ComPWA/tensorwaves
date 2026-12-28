@@ -46,6 +46,15 @@ def describe_separate_constants():
         _, constants = separate_constants(expression, {a, b})  # ty:ignore[invalid-argument-type]
         assert len(constants) == 5
 
+    @pytest.mark.parametrize("function", [sp.Abs, sp.arg, sp.im, sp.re])
+    def it_caches_a_real_function_of_a_complex_constant_as_one_column(
+        function: type[sp.Function],
+    ):
+        constant = function(sp.sin(x + sp.I * y))
+        top_expression, constants = separate_constants(a * constant + b, {a, b})
+        assert list(constants.values()) == [constant]
+        assert not top_expression.has(sp.I)
+
     def it_does_not_multiply_a_shared_sum_by_each_constant():
         parameters = sp.symbols("p:9")
         shared_sum = sum(p * sp.cos(i * x) for i, p in enumerate(parameters, 1))

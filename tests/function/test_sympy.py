@@ -12,6 +12,7 @@ from tensorwaves.function.sympy import (
     prepare_caching,
     split_expression,
 )
+from tensorwaves.function.sympy._caching import _estimate_cost
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -44,6 +45,48 @@ def describe_create_function():
         expr = M[0, 0] ** 2 + M[1, 1] ** 2
         func = create_function(expr, backend=backend)
         assert func.argument_order == ("M[0, 0]", "M[1, 1]")
+
+    @pytest.mark.parametrize("factor", [1, sp.I])
+    @pytest.mark.parametrize(
+        "backend", ["jax", "numba", "numpy", "tensorflow", "torch"]
+    )
+    def it_accepts_equal_conditions_in_several_piecewise_functions(
+        backend: str, factor: sp.Expr
+    ):
+        piecewise1 = sp.Piecewise((x, x > 1), (y, True))
+        piecewise2 = sp.Piecewise((y**2, x > 1), (x**2, True))
+        function = create_function(piecewise1 + factor * piecewise2, backend)
+        data = {"x": np.array([0.5, 2.0]), "y": np.array([3.0, 4.0])}
+        expected = np.array([3.0, 2.0]) + complex(factor) * np.array([0.25, 16.0])
+        assert pytest.approx(np.asarray(function(data))) == expected
+
+    @pytest.mark.parametrize(
+        "real_expression",
+        [
+            sp.arg(z),
+            sp.Piecewise((x, x > 1), (y, True)),
+            sp.Piecewise((sp.re(z), sp.im(z) > 0), (y, True)),
+        ],
+    )
+    @pytest.mark.parametrize(
+        "backend", ["jax", "numba", "numpy", "tensorflow", "torch"]
+    )
+    def it_recognizes_real_arguments_in_a_complex_expression(
+        backend: str, real_expression: sp.Expr
+    ):
+        expression = sp.atan2(real_expression, y) + real_expression + z
+        data = {
+            "x": np.array([0.5, 2.0]),
+            "y": np.array([3.0, 4.0]),
+            "z": np.array([1 - 2j, -3 + 1j]),
+        }
+        function = create_function(expression, backend)
+        expected = [
+            complex(expression.subs({x: x_, y: y_, z: z_}))
+            for x_, y_, z_ in zip(data["x"], data["y"], data["z"], strict=True)
+        ]
+        inputs = {name: data[name] for name in function.argument_order}
+        assert pytest.approx(np.asarray(function(inputs))) == expected
 
 
 def describe_fast_lambdify():
@@ -141,6 +184,12 @@ def describe_prepare_caching():
         m00, m11 = sp.Symbol("M[0, 0]"), sp.Symbol("M[1, 1]")
         assert cache_expression == a * m00 + f0
         assert transformer_expressions == {m00: m00, f0: sp.exp(m11)}
+
+
+def describe_estimate_cost():
+    def it_does_not_depend_on_the_order_of_the_symbols():
+        expression = a * b + a + b * x
+        assert _estimate_cost(expression, [a, b]) == _estimate_cost(expression, [b, a])
 
 
 def describe_split_expression():

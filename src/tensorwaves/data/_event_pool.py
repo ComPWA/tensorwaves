@@ -179,6 +179,18 @@ def get_maximum(array: Any) -> float:
     return float(np.max(to_numpy(array)))
 
 
+def get_real_part(intensities: Any) -> Any:
+    """Drop the imaginary part, which is zero up to rounding errors.
+
+    Intensities have a complex data type if the function computes them as a product of
+    an amplitude and its complex conjugate.
+    """
+    tf = sys.modules.get("tensorflow")
+    if tf is not None and tf.is_tensor(intensities):
+        return tf.math.real(intensities)
+    return np.real(intensities)
+
+
 def _multiply(factors: Any) -> Any:
     product, *others = factors
     for factor in others:
