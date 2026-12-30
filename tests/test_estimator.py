@@ -15,6 +15,7 @@ from tensorwaves.estimator import (
     ChiSquared,
     UnbinnedNLL,
     _chunk_hessian,
+    _pack_parameters,
     _separate_backward_pass,
     create_cached_function,
     gradient_creator,
@@ -1044,3 +1045,138 @@ def describe_chunked_gradient():
             function, {"x": np.ones(33)}, np.zeros(33), gradient_chunk_size=10
         )
         assert estimator.gradient({"a": 2.0}) == pytest.approx({"a": 2 * 2 * 33})
+
+
+def describe_packed_parameters():
+    """On a GPU, JAX estimators get all parameter values in a single array."""
+
+    @pytest.fixture
+    def packed_calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple]:
+        calls = []
+
+        def pack_parameters(parameters, default_parameters):
+            result = _pack_parameters(parameters, default_parameters)
+            calls.append(result[0])
+            return result
+
+        monkeypatch.setattr("jax.default_backend", lambda: "gpu")
+        monkeypatch.setattr("tensorwaves.estimator._pack_parameters", pack_parameters)
+        return calls
+
+    def _create_estimators(
+        dtype: str = "float64",
+    ) -> tuple[UnbinnedNLL, ChiSquared]:
+        x, a, b, c, n = sp.symbols("x a b c n")
+        function = create_parametrized_function(
+            expression=sp.Abs(a * x + b) ** 2 + c * x**n + 1,
+            parameters={a: 1 + 2j, b: 0.5, c: 0.3, n: 2},
+            backend="jax",
+        )
+        rng = np.random.default_rng(seed=0)
+        data = {"x": rng.uniform(size=20).astype(dtype)}
+        phsp = {k: rng.uniform(size=33).astype(dtype) for k in ("x", "weights")}
+        observed_values, weights = rng.uniform(size=(2, 20)).astype(dtype)
+        return (
+            UnbinnedNLL(function, data, phsp),
+            ChiSquared(function, data, observed_values, weights),
+        )
+
+    @pytest.mark.parametrize(
+        "parameters",
+        [
+            {"c": 0.7, "a": 0.5 - 1j},
+            {"a": 0.5, "b": 1 + 1j, "c": 0.7},
+            {"a": np.complex64(1j), "b": 1, "c": np.float32(0.5)},
+            {},
+        ],
+    )
+    def it_gives_the_same_results_as_separate_parameters(
+        parameters: dict, packed_calls, monkeypatch: pytest.MonkeyPatch
+    ):
+        packed = [(f(parameters), f.gradient(parameters)) for f in _create_estimators()]
+        assert len(packed_calls) == 4
+        monkeypatch.setattr("jax.default_backend", lambda: "cpu")
+        expected = [
+            (f(parameters), f.gradient(parameters)) for f in _create_estimators()
+        ]
+        assert len(packed_calls) == 4
+        for (value, gradient), (expected_value, expected_gradient) in zip(
+            packed, expected, strict=True
+        ):
+            assert float(value) == pytest.approx(float(expected_value))
+            assert set(gradient) == set(expected_gradient) == set(parameters)
+            for name, derivative in gradient.items():
+                expected_derivative = expected_gradient[name]
+                assert np.isrealobj(derivative) == np.isrealobj(expected_derivative)
+                assert complex(derivative) == pytest.approx(
+                    complex(expected_derivative)
+                )
+
+    def it_keeps_single_precision(packed_calls):
+        for estimator in _create_estimators("float32"):
+            assert np.asarray(estimator({"c": 0.7})).dtype == np.float32
+            estimator.gradient({"c": 0.7})
+        assert not packed_calls
+
+    def it_still_accepts_arrays_and_jax_transformations(packed_calls):
+        import jax
+
+        for estimator in _create_estimators():
+            values = estimator({"c": np.array([0.3, 0.7])})
+            assert not packed_calls
+            assert values[1] == pytest.approx(float(estimator({"c": 0.7})))
+            gradient = jax.grad(lambda c, f=estimator: f({"c": c}))(0.7)
+            assert gradient == pytest.approx(estimator.gradient({"c": 0.7})["c"])
+            packed_calls.clear()
+
+    def it_uses_the_defaults_of_derived_functions(packed_calls):
+        x, a, b = sp.symbols("x a b")
+        function = create_parametrized_function(a * x + b, {a: 1.0, b: 0.0}, "jax")
+        derived_function = function.with_parameters({"b": 1.0})
+        values = [
+            float(ChiSquared(f, {"x": np.ones(3)}, np.zeros(3))({"a": 2.0}))
+            for f in (function, derived_function)
+        ]
+        assert values == [12, 27]
+        assert len(packed_calls) == 2
+
+    def it_compiles_once_per_function(packed_calls):
+        jax = pytest.importorskip("jax")
+        n_traces = 0
+
+        def linear(a, x):
+            nonlocal n_traces
+            n_traces += 1
+            return a * x
+
+        function = ParametrizedBackendFunction(
+            jax.jit(linear), ("a", "x"), {"a": 1.0}, backend="jax"
+        )
+        for observed_value in (0.0, 1.0):
+            estimator = ChiSquared(
+                function, {"x": np.ones(3)}, np.full(3, observed_value)
+            )
+            for a in (1, 2.0, np.float64(3.0)):
+                estimator({"a": a})
+        estimator({})
+        assert n_traces == 1
+        assert len(packed_calls) == 7
+
+    def it_does_not_compile_functions_without_jit(packed_calls):
+        function = ParametrizedBackendFunction(
+            lambda a, x: a * np.asarray(x),  # cannot be traced
+            argument_order=("a", "x"),
+            parameters={"a": 1.0},
+            backend="jax",
+        )
+        estimator = ChiSquared(function, {"x": np.ones(3)}, np.zeros(3))
+        assert estimator({"a": 2.0}) == pytest.approx(12)
+        assert not packed_calls
+
+    def it_rejects_a_function_that_does_not_depend_on_the_data(packed_calls):
+        a, b = sp.symbols("a b")
+        function = create_parametrized_function(a + b, {a: 1.0, b: 0.5}, "jax")
+        estimator = UnbinnedNLL(function, {"x": np.ones(7)}, {"x": np.ones(50)})
+        with pytest.raises(ValueError, match="Expected 7 intensities"):
+            estimator({"a": 2.0})
+        assert len(packed_calls) == 1
