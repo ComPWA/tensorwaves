@@ -13,20 +13,24 @@ On a CPU, the JAX backend computes the gradient over a large data sample in chun
 events. The function therefore has to compute the value for each event independently of
 the other events. If it does not, set the ``gradient_chunk_size`` of the estimator to at
 least the size of the largest data sample.
+
+On a GPU, the JAX backend computes an estimator in one compiled computation and sends
+the values of all scalar parameters in a single array. This requires double-precision
+data.
 """
 
 from __future__ import annotations
 
 from contextlib import contextmanager
 from functools import cache
-from typing import TYPE_CHECKING, Any, Literal, get_args, overload
+from typing import TYPE_CHECKING, Any, Literal, TypeGuard, get_args, overload
 
 import numpy as np
 
 from tensorwaves.config import initialize
 from tensorwaves.data._data_sample import get_number_of_events
 from tensorwaves.data.transform import SympyDataTransformer
-from tensorwaves.function import _torch
+from tensorwaves.function import ParametrizedBackendFunction, _torch
 from tensorwaves.function._backend import (
     _convert_to_tensors,
     find_function,
@@ -483,6 +487,7 @@ def _create_chi_squared(backend: EstimatorBackend) -> Callable:
     one XLA computation makes an estimator call about three times slower, and a new
     closure per estimator would also recompile the whole model for every estimator. The
     intensity function is already JIT-compiled per function object when it is created.
+    This holds for a CPU. On a GPU, one computation is faster, see `_create_jax_value`.
     """
     sum_function = find_function("sum", backend)
 
@@ -548,6 +553,172 @@ def _select_arguments(function: Callable, data: DataSample) -> DataSample:
     return {key: array for key, array in data.items() if key in argument_order}
 
 
+def _create_jax_value(
+    create_core: Callable[[EstimatorBackend], Callable],
+    function: ParametrizedFunction[DataSample, FloatArray],
+    backend: EstimatorBackend,
+    *data_args: DataSample | Array | float | None,
+    static_args: tuple[Hashable, ...] = (),
+) -> Callable[[Mapping[str, ParameterType]], FloatArray | None]:
+    """Create a function that computes an estimator in one call to a GPU.
+
+    The function returns `None` if :func:`_can_pack_parameters` is false for the given
+    parameter values, or if this estimator has to be computed in separate steps. That is
+    the case on a CPU, see `_create_chi_squared`, and for functions that are not
+    JIT-compiled, because these may contain code that JAX cannot trace.
+    """
+    is_compiled = isinstance(function, ParametrizedBackendFunction) and hasattr(
+        function.function, "lower"
+    )
+    if (
+        not is_compiled
+        or not _uses_accelerator(backend)
+        or not _has_double_precision(data_args)
+    ):
+        return lambda _: None
+    import jax  # ruff:ignore[import-outside-top-level]
+
+    def compile_value() -> Callable:
+        objective = _create_objective(create_core, function, backend)
+        first_static = 3 + len(data_args)
+        static_argnums = range(first_static, first_static + len(static_args))
+        return jax.jit(
+            _create_packed_objective(objective), static_argnums=(1, *static_argnums)
+        )
+
+    compiled_value = _get_or_compile(
+        function, key=(create_core, "value"), compile_function=compile_value
+    )
+
+    def compute_value(parameters: Mapping[str, ParameterType]) -> FloatArray | None:
+        if not _can_pack_parameters(parameters):
+            return None
+        return compiled_value(
+            *_pack_parameters(parameters, function.parameters), *data_args, *static_args
+        )
+
+    return compute_value
+
+
+def _uses_accelerator(backend: EstimatorBackend) -> bool:
+    if backend != "jax":
+        return False
+    initialize("jax")
+    import jax  # ruff:ignore[import-outside-top-level]
+
+    return jax.default_backend() != "cpu"
+
+
+def _has_double_precision(
+    data_args: Iterable[DataSample | Array | float | None],
+) -> bool:
+    """Check that an array of parameter values does not change the precision.
+
+    JAX computes with the precision of the data if a parameter is a Python number, but
+    with double precision if it is an element of an array.
+
+    >>> _has_double_precision([{"x": np.ones(3), "n": np.arange(3)}, None, 1.0])
+    True
+    >>> _has_double_precision([{"x": np.ones(3), "y": np.ones(3, dtype="float32")}])
+    False
+    """
+    arrays: list[Any] = []
+    for arg in data_args:
+        arrays.extend(arg.values() if isinstance(arg, dict) else [arg])
+    dtypes = {str(array.dtype) for array in arrays if hasattr(array, "dtype")}
+    return not any(
+        dtype.startswith(("float", "bfloat", "complex"))
+        and dtype not in {"float64", "complex128"}
+        for dtype in dtypes
+    )
+
+
+def _can_pack_parameters(
+    parameters: Mapping[str, ParameterType],
+) -> TypeGuard[Mapping[str, ParameterValue]]:
+    """Check that all parameters are single numbers, and not arrays or JAX tracers.
+
+    >>> _can_pack_parameters({"a": 1.0, "b": 2j})
+    True
+    >>> _can_pack_parameters({"a": 1.0, "b": np.array([1.0, 2.0])})
+    False
+    """
+    return all(isinstance(value, (float, complex)) for value in parameters.values())
+
+
+def _to_coordinates(
+    parameters: Mapping[str, ParameterValue],
+) -> tuple[FloatArray, tuple[tuple[str, bool], ...]]:
+    """Put the real and imaginary parts of all parameters in one array.
+
+    >>> coordinates, is_complex = _to_coordinates({"a": 1.0, "b": 2 + 3j})
+    >>> coordinates.tolist(), is_complex
+    ([1.0, 2.0, 3.0], (('a', False), ('b', True)))
+    >>> _from_coordinates(coordinates.tolist(), is_complex)
+    {'a': 1.0, 'b': (2+3j)}
+    """
+    coordinates: list[float] = []
+    for value in parameters.values():
+        if np.iscomplexobj(value):  # cspell:ignore iscomplexobj
+            coordinates += [value.real, value.imag]
+        else:
+            coordinates.append(value.real)
+    is_complex = tuple((k, np.iscomplexobj(v)) for k, v in parameters.items())
+    return np.array(coordinates, dtype=float), is_complex
+
+
+def _from_coordinates(
+    coordinates: Iterable[Any], is_complex: tuple[tuple[str, bool], ...]
+) -> dict[str, Any]:
+    values = iter(coordinates)
+    return {
+        name: next(values) + 1j * next(values) if complex_ else next(values)
+        for name, complex_ in is_complex
+    }
+
+
+def _pack_parameters(
+    parameters: Mapping[str, ParameterValue],
+    default_parameters: Mapping[str, ParameterValue],
+) -> tuple[tuple[FloatArray, FloatArray], tuple, dict[str, ParameterValue]]:
+    """Create the parameter arguments for `_create_packed_objective`.
+
+    On a GPU, this saves a transfer for each parameter. Default values are packed as
+    well, but separately, because an estimator is not differentiated with respect to
+    them. Other types than `float` and `complex`, such as integer powers, keep their
+    type.
+    """
+    defaults = {k: v for k, v in default_parameters.items() if k not in parameters}
+    packed_defaults = {
+        k: v for k, v in defaults.items() if isinstance(v, (float, complex))
+    }
+    other_defaults = {k: v for k, v in defaults.items() if k not in packed_defaults}
+    coordinates, is_complex = _to_coordinates(parameters)
+    default_coordinates, is_complex_default = _to_coordinates(packed_defaults)
+    return (
+        (coordinates, default_coordinates),
+        (is_complex, is_complex_default),
+        other_defaults,
+    )
+
+
+def _create_packed_objective(
+    objective: Callable[..., float], /
+) -> Callable[..., float]:
+    """Express an objective in the arrays from `_pack_parameters`."""
+
+    def packed_objective(
+        coordinates: tuple[Array, Array],
+        is_complex: tuple[tuple[tuple[str, bool], ...], tuple[tuple[str, bool], ...]],
+        other_defaults: Mapping[str, ParameterValue],
+        *args: Any,
+    ) -> float:
+        parameters, defaults = map(_from_coordinates, coordinates, is_complex)
+        return objective(parameters, {**other_defaults, **defaults}, *args)
+
+    return packed_objective
+
+
 def _create_gradient(
     create_core: Callable[[EstimatorBackend], Callable],
     function: ParametrizedFunction[DataSample, FloatArray],
@@ -569,26 +740,28 @@ def _create_gradient(
 
         return raise_gradient_not_implemented
 
-    def compile_gradient() -> Callable:
-        if backend == "tensorflow":
-            objective = _create_objective(create_core, function, backend)
-            return _jit_compile(_differentiate_tensorflow(objective), backend)
-        if backend == "torch":
-            objective = _create_objective(create_core, function, backend)
-            return _torch.differentiate(objective)
-        return _compile_jax_gradient(create_core, function, chunk_size)
-
     compiled_gradient = _get_or_compile(
         function,
         key=(create_core, "gradient", chunk_size),
-        compile_function=compile_gradient,
+        compile_function=lambda: _compile_gradient(
+            create_core, function, backend, chunk_size
+        ),
     )
+
+    compute_packed_gradient = _create_packed_gradient(create_core, function, chunk_size)
+    uses_accelerator = _uses_accelerator(backend)
 
     def gradient(
         parameters: Mapping[str, ParameterValue],
         *data_args: DataSample | Array | float | None,
     ) -> dict[str, ParameterValue]:
         _validate_scalar_parameters(parameters)
+        if (
+            uses_accelerator
+            and _can_pack_parameters(parameters)
+            and _has_double_precision(data_args)
+        ):
+            return compute_packed_gradient(parameters, *data_args)
         gradient = compiled_gradient(parameters, function.parameters, *data_args)
         if backend == "tensorflow":
             return _to_numpy(gradient)
@@ -597,6 +770,20 @@ def _create_gradient(
         return _conjugate_complex_gradient(gradient)
 
     return gradient
+
+
+def _compile_gradient(
+    create_core: Callable[[EstimatorBackend], Callable],
+    function: Callable[..., Array],
+    backend: EstimatorBackend,
+    chunk_size: int | None,
+) -> Callable:
+    if backend == "jax":
+        return _compile_jax_gradient(create_core, function, chunk_size)
+    objective = _create_objective(create_core, function, backend)
+    if backend == "torch":
+        return _torch.differentiate(objective)
+    return _jit_compile(_differentiate_tensorflow(objective), backend)
 
 
 def _compile_jax_gradient(
@@ -612,6 +799,52 @@ def _compile_jax_gradient(
     if chunk_size is not None:
         function = _chunk_backward_pass(function, chunk_size)
     return jax.jit(jax.grad(_create_objective(create_core, function, backend="jax")))
+
+
+def _create_packed_gradient(
+    create_core: Callable[[EstimatorBackend], Callable],
+    function: ParametrizedFunction[DataSample, FloatArray],
+    chunk_size: int | None,
+) -> Callable[..., dict[str, ParameterValue]]:
+    """Create a JAX gradient that takes and returns all values in a single array."""
+
+    def gradient(
+        parameters: Mapping[str, ParameterValue],
+        *data_args: DataSample | Array | float | None,
+    ) -> dict[str, ParameterValue]:
+        compiled_gradient = _get_or_compile(
+            function,
+            key=(create_core, "packed gradient", chunk_size),
+            compile_function=lambda: _compile_packed_gradient(
+                create_core, function, chunk_size
+            ),
+        )
+        packed_parameters = _pack_parameters(parameters, function.parameters)
+        _, (is_complex, _), _ = packed_parameters
+        derivatives = compiled_gradient(*packed_parameters, *data_args)
+        return _from_coordinates(np.asarray(derivatives), is_complex)
+
+    return gradient
+
+
+def _compile_packed_gradient(
+    create_core: Callable[[EstimatorBackend], Callable],
+    function: Callable[..., Array],
+    chunk_size: int | None,
+) -> Callable:
+    """Compile a gradient with respect to the first array from `_pack_parameters`."""
+    import jax  # ruff:ignore[import-outside-top-level]
+
+    if chunk_size is not None:
+        function = _chunk_backward_pass(function, chunk_size)
+    objective = _create_objective(create_core, function, backend="jax")
+    packed_objective = _create_packed_objective(objective)
+
+    def gradient(coordinates: tuple[Array, Array], *args: Any) -> Array:
+        parameters, defaults = coordinates
+        return jax.grad(lambda x: packed_objective((x, defaults), *args))(parameters)
+
+    return jax.jit(gradient, static_argnums=1)
 
 
 def _chunk_backward_pass(
@@ -757,18 +990,9 @@ def _create_hessian(
         *data_args: DataSample | Array | float | None,
     ) -> FloatArray:
         _validate_scalar_parameters(parameters)
-        coordinates: list[float] = []
-        for value in parameters.values():
-            if np.iscomplexobj(value):  # cspell:ignore iscomplexobj
-                coordinates += [value.real, value.imag]
-            else:
-                coordinates.append(value.real)
-        is_complex = tuple((k, np.iscomplexobj(v)) for k, v in parameters.items())
+        coordinates, is_complex = _to_coordinates(parameters)
         return compiled_hessian(
-            np.array(coordinates, dtype=float),
-            is_complex,
-            function.parameters,
-            *data_args,
+            coordinates, is_complex, function.parameters, *data_args
         )
 
     return hessian
@@ -799,11 +1023,7 @@ def _create_real_objective(objective: Callable[..., float], /) -> Callable[..., 
         default_parameters: Mapping[str, ParameterValue],
         *data_args: DataSample | Array | float | None,
     ) -> float:
-        values = iter(coordinates)
-        parameters = {
-            name: next(values) + 1j * next(values) if complex_ else next(values)
-            for name, complex_ in is_complex
-        }
+        parameters = _from_coordinates(coordinates, is_complex)
         return objective(parameters, default_parameters, *data_args)
 
     return real_objective
@@ -932,6 +1152,24 @@ def _create_unbinned_nll_core(backend: EstimatorBackend) -> Callable:
     return core
 
 
+def _create_validated_unbinned_nll_core(backend: EstimatorBackend) -> Callable:
+    unbinned_nll = _create_unbinned_nll(backend)
+
+    def core(  # ruff:ignore[too-many-parameters, too-many-positional-parameters]
+        evaluate: Callable[[DataSample], FloatArray],
+        data: DataSample,
+        phsp: DataSample,
+        phsp_weights: Array | None,
+        phsp_volume: float,
+        n_events: int,
+    ) -> float:
+        intensities = evaluate(data)
+        _validate_event_axis(intensities, n_events)
+        return unbinned_nll(intensities, evaluate(phsp), phsp_weights, phsp_volume)
+
+    return core
+
+
 class ChiSquared(Estimator):
     r"""Chi-squared test estimator.
 
@@ -998,6 +1236,14 @@ class ChiSquared(Estimator):
         self.__weights = converted["weights"]
         self.__function = function
         self.__chi_squared = _create_chi_squared(backend)
+        self.__compute_in_one_call = _create_jax_value(
+            _create_chi_squared_core,
+            function,
+            backend,
+            self.__domain,
+            self.__observed_values,
+            self.__weights,
+        )
         self.__gradient = _create_gradient(
             _create_chi_squared_core, function, backend, chunk_size=gradient_chunk_size
         )
@@ -1017,6 +1263,9 @@ class ChiSquared(Estimator):
         self, parameters: Mapping[str, ParameterType], /
     ) -> float | FloatArray:
         parameters = _coerce_parameter_types(parameters)
+        value = self.__compute_in_one_call(parameters)
+        if value is not None:
+            return value
         computed_values = self.__function(self.__domain, parameters)
         return self.__chi_squared(
             computed_values, self.__observed_values, self.__weights
@@ -1153,6 +1402,16 @@ class UnbinnedNLL(Estimator):
         self.__phsp_volume = phsp_volume
         self.__function = function
         self.__unbinned_nll = _create_unbinned_nll(backend)
+        self.__compute_in_one_call = _create_jax_value(
+            _create_validated_unbinned_nll_core,
+            function,
+            backend,
+            self.__data,
+            self.__phsp,
+            self.__phsp_weights,
+            self.__phsp_volume,
+            static_args=(self.__n_events,),
+        )
         self.__gradient = _create_gradient(
             _create_unbinned_nll_core, function, backend, chunk_size=gradient_chunk_size
         )
@@ -1172,6 +1431,9 @@ class UnbinnedNLL(Estimator):
         self, parameters: Mapping[str, ParameterType], /
     ) -> float | FloatArray:
         parameters = _coerce_parameter_types(parameters)
+        value = self.__compute_in_one_call(parameters)
+        if value is not None:
+            return value
         intensities = self.__function(self.__data, parameters)
         _validate_event_axis(intensities, self.__n_events)
         return self.__unbinned_nll(
