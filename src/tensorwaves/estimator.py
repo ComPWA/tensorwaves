@@ -14,9 +14,8 @@ events. The function therefore has to compute the value for each event independe
 the other events. If it does not, set the ``gradient_chunk_size`` of the estimator to at
 least the size of the largest data sample.
 
-On a GPU, the JAX backend computes an estimator in one compiled computation and sends
-the values of all scalar parameters in a single array. This requires double-precision
-data.
+On a GPU, the JAX backend sends the values of all scalar parameters in a single array.
+This requires double-precision data.
 """
 
 from __future__ import annotations
@@ -487,7 +486,8 @@ def _create_chi_squared(backend: EstimatorBackend) -> Callable:
     one XLA computation makes an estimator call about three times slower, and a new
     closure per estimator would also recompile the whole model for every estimator. The
     intensity function is already JIT-compiled per function object when it is created.
-    This holds for a CPU. On a GPU, one computation is faster, see `_create_jax_value`.
+    On a GPU, one computation can be faster for small data samples, but its compilation
+    can take a multiple of the memory of the data.
     """
     sum_function = find_function("sum", backend)
 
@@ -553,51 +553,62 @@ def _select_arguments(function: Callable, data: DataSample) -> DataSample:
     return {key: array for key, array in data.items() if key in argument_order}
 
 
-def _create_jax_value(
-    create_core: Callable[[EstimatorBackend], Callable],
+def _create_parameter_setter(
     function: ParametrizedFunction[DataSample, FloatArray],
     backend: EstimatorBackend,
-    *data_args: DataSample | Array | float | None,
-    static_args: tuple[Hashable, ...] = (),
-) -> Callable[[Mapping[str, ParameterType]], FloatArray | None]:
-    """Create a function that computes an estimator in one call to a GPU.
+    *data_samples: DataSample,
+) -> Callable[[Mapping[str, ParameterType]], Callable[[DataSample], FloatArray]]:
+    """Create a function that sets the parameters with which to evaluate data samples.
 
-    The function returns `None` if :func:`_can_pack_parameters` is false for the given
-    parameter values, or if this estimator has to be computed in separate steps. That is
-    the case on a CPU, see `_create_chi_squared`, and for functions that are not
-    JIT-compiled, because these may contain code that JAX cannot trace.
+    On a GPU, the parameter values are sent in a single array, once for all data
+    samples. This is not possible if :func:`_can_pack_parameters` is false for the
+    parameter values and for functions that are not JIT-compiled, because these may
+    contain code that JAX cannot trace.
     """
+
+    def set_parameters(
+        parameters: Mapping[str, ParameterType],
+    ) -> Callable[[DataSample], FloatArray]:
+        return lambda data: function(data, parameters)
+
     is_compiled = isinstance(function, ParametrizedBackendFunction) and hasattr(
         function.function, "lower"
     )
     if (
         not is_compiled
         or not _uses_accelerator(backend)
-        or not _has_double_precision(data_args)
+        or not _has_double_precision(data_samples)
     ):
-        return lambda _: None
+        return set_parameters
     import jax  # ruff:ignore[import-outside-top-level]
 
-    def compile_value() -> Callable:
-        objective = _create_objective(create_core, function, backend)
-        first_static = 3 + len(data_args)
-        static_argnums = range(first_static, first_static + len(static_args))
-        return jax.jit(
-            _create_packed_objective(objective), static_argnums=(1, *static_argnums)
-        )
+    def evaluate(
+        parameters: Mapping[str, ParameterValue],
+        default_parameters: Mapping[str, ParameterValue],
+        data: DataSample,
+    ) -> FloatArray:
+        return function(data, {**default_parameters, **parameters})
 
-    compiled_value = _get_or_compile(
-        function, key=(create_core, "value"), compile_function=compile_value
+    packed_function = _get_or_compile(
+        function,
+        key="packed function",
+        compile_function=lambda: jax.jit(
+            _create_packed_objective(evaluate), static_argnums=1
+        ),
     )
 
-    def compute_value(parameters: Mapping[str, ParameterType]) -> FloatArray | None:
+    def set_packed_parameters(
+        parameters: Mapping[str, ParameterType],
+    ) -> Callable[[DataSample], FloatArray]:
         if not _can_pack_parameters(parameters):
-            return None
-        return compiled_value(
-            *_pack_parameters(parameters, function.parameters), *data_args, *static_args
+            return set_parameters(parameters)
+        coordinates, *other_arguments = _pack_parameters(
+            parameters, function.parameters
         )
+        coordinates = jax.device_put(coordinates)
+        return lambda data: packed_function(coordinates, *other_arguments, data)
 
-    return compute_value
+    return set_packed_parameters
 
 
 def _uses_accelerator(backend: EstimatorBackend) -> bool:
@@ -702,9 +713,7 @@ def _pack_parameters(
     )
 
 
-def _create_packed_objective(
-    objective: Callable[..., float], /
-) -> Callable[..., float]:
+def _create_packed_objective(objective: Callable[..., Any], /) -> Callable[..., Any]:
     """Express an objective in the arrays from `_pack_parameters`."""
 
     def packed_objective(
@@ -712,7 +721,7 @@ def _create_packed_objective(
         is_complex: tuple[tuple[tuple[str, bool], ...], tuple[tuple[str, bool], ...]],
         other_defaults: Mapping[str, ParameterValue],
         *args: Any,
-    ) -> float:
+    ) -> Any:
         parameters, defaults = map(_from_coordinates, coordinates, is_complex)
         return objective(parameters, {**other_defaults, **defaults}, *args)
 
@@ -1152,24 +1161,6 @@ def _create_unbinned_nll_core(backend: EstimatorBackend) -> Callable:
     return core
 
 
-def _create_validated_unbinned_nll_core(backend: EstimatorBackend) -> Callable:
-    unbinned_nll = _create_unbinned_nll(backend)
-
-    def core(  # ruff:ignore[too-many-parameters, too-many-positional-parameters]
-        evaluate: Callable[[DataSample], FloatArray],
-        data: DataSample,
-        phsp: DataSample,
-        phsp_weights: Array | None,
-        phsp_volume: float,
-        n_events: int,
-    ) -> float:
-        intensities = evaluate(data)
-        _validate_event_axis(intensities, n_events)
-        return unbinned_nll(intensities, evaluate(phsp), phsp_weights, phsp_volume)
-
-    return core
-
-
 class ChiSquared(Estimator):
     r"""Chi-squared test estimator.
 
@@ -1234,16 +1225,10 @@ class ChiSquared(Estimator):
         )
         self.__observed_values = converted["observed_values"]
         self.__weights = converted["weights"]
-        self.__function = function
-        self.__chi_squared = _create_chi_squared(backend)
-        self.__compute_in_one_call = _create_jax_value(
-            _create_chi_squared_core,
-            function,
-            backend,
-            self.__domain,
-            self.__observed_values,
-            self.__weights,
+        self.__set_parameters = _create_parameter_setter(
+            function, backend, self.__domain
         )
+        self.__chi_squared = _create_chi_squared(backend)
         self.__gradient = _create_gradient(
             _create_chi_squared_core, function, backend, chunk_size=gradient_chunk_size
         )
@@ -1262,11 +1247,8 @@ class ChiSquared(Estimator):
     def __call__(
         self, parameters: Mapping[str, ParameterType], /
     ) -> float | FloatArray:
-        parameters = _coerce_parameter_types(parameters)
-        value = self.__compute_in_one_call(parameters)
-        if value is not None:
-            return value
-        computed_values = self.__function(self.__domain, parameters)
+        evaluate = self.__set_parameters(_coerce_parameter_types(parameters))
+        computed_values = evaluate(self.__domain)
         return self.__chi_squared(
             computed_values, self.__observed_values, self.__weights
         )
@@ -1400,18 +1382,10 @@ class UnbinnedNLL(Estimator):
             "weights"
         )
         self.__phsp_volume = phsp_volume
-        self.__function = function
-        self.__unbinned_nll = _create_unbinned_nll(backend)
-        self.__compute_in_one_call = _create_jax_value(
-            _create_validated_unbinned_nll_core,
-            function,
-            backend,
-            self.__data,
-            self.__phsp,
-            self.__phsp_weights,
-            self.__phsp_volume,
-            static_args=(self.__n_events,),
+        self.__set_parameters = _create_parameter_setter(
+            function, backend, self.__data, self.__phsp
         )
+        self.__unbinned_nll = _create_unbinned_nll(backend)
         self.__gradient = _create_gradient(
             _create_unbinned_nll_core, function, backend, chunk_size=gradient_chunk_size
         )
@@ -1430,15 +1404,12 @@ class UnbinnedNLL(Estimator):
     def __call__(
         self, parameters: Mapping[str, ParameterType], /
     ) -> float | FloatArray:
-        parameters = _coerce_parameter_types(parameters)
-        value = self.__compute_in_one_call(parameters)
-        if value is not None:
-            return value
-        intensities = self.__function(self.__data, parameters)
+        evaluate = self.__set_parameters(_coerce_parameter_types(parameters))
+        intensities = evaluate(self.__data)
         _validate_event_axis(intensities, self.__n_events)
         return self.__unbinned_nll(
             intensities,
-            self.__function(self.__phsp, parameters),
+            evaluate(self.__phsp),
             self.__phsp_weights,
             self.__phsp_volume,
         )
