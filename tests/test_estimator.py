@@ -14,6 +14,7 @@ from tensorwaves.data.transform import SympyDataTransformer
 from tensorwaves.estimator import (
     ChiSquared,
     UnbinnedNLL,
+    _chunk_backward_pass,
     _chunk_hessian,
     _pack_parameters,
     _separate_backward_pass,
@@ -1002,6 +1003,18 @@ def describe_chunked_gradient():
         )
         assert estimator.gradient({"a": 2.0}) == pytest.approx({"a": 2 * 2 * 33})
         assert set(differentiated_sizes) == {expected_size}
+
+    def it_separates_the_forward_pass_from_the_estimator():
+        import jax
+
+        def compute_sum(parameters: dict) -> jax.Array:
+            function = _chunk_backward_pass(lambda data, p: p["a"] * data["x"], 10)
+            return function({"x": np.ones(33)}, parameters).sum()
+
+        # cspell:ignore eqns jaxpr
+        program = jax.make_jaxpr(jax.grad(compute_sum))({"a": 2.0})
+        operations = [equation.primitive.name for equation in program.eqns]
+        assert "optimization_barrier" in operations[: operations.index("scan")]
 
     def it_supports_dependent_events_if_the_chunk_size_covers_the_sample():
         import jax.numpy as jnp

@@ -61,11 +61,12 @@ This set is smaller than what :func:`.create_function` accepts, because that fun
 passes any other backend name on to :func:`~sympy.utilities.lambdify.lambdify`.
 """
 
-_GRADIENT_CHUNK_SIZE = 25_000
+_GRADIENT_CHUNK_SIZE = 8_192
 """Default for the ``gradient_chunk_size`` of an estimator with JAX on a CPU.
 
-Larger chunks are faster for small models and smaller chunks for models with many
-parameters. See `_chunk_backward_pass`.
+The intermediate results of models with many parameters do not fit in the cache if the
+chunks are larger, while smaller chunks become slower for some models. See
+`_chunk_backward_pass`.
 """
 
 
@@ -866,6 +867,9 @@ def _chunk_backward_pass(
     and to recompute the forward pass for each chunk, because the intermediate results
     then remain in the cache and the memory can be reused. The function has to compute
     each event independently of the other events.
+
+    The barrier in the forward pass prevents XLA from fusing the function with the sum
+    over the events, which is slower on a CPU, see `_create_chi_squared`.
     """
     import jax  # ruff:ignore[import-outside-top-level]
 
@@ -878,7 +882,8 @@ def _chunk_backward_pass(
     def forward(
         data: DataSample, parameters: Mapping[str, ParameterValue]
     ) -> tuple[Array, tuple]:
-        return function(data, parameters), (data, parameters)
+        values = jax.lax.optimization_barrier(function(data, parameters))
+        return values, (data, parameters)
 
     def backward(residuals: tuple, cotangent: Array) -> tuple[None, dict]:
         data, parameters = residuals
@@ -1180,14 +1185,13 @@ class ChiSquared(Estimator):
         :math:`\sum_{i=1}^n`. By default, this is the backend of the ``function``, if it
         has a ``backend`` attribute, or NumPy otherwise.
     :param gradient_chunk_size: Maximum number of events over which the JAX backend
-        computes the :meth:`gradient` at once. By default, this is 25 000 events on a
-        CPU, while other devices, such as a GPU, process all events at once. Smaller
-        chunks take less memory and can be faster for models with many parameters.
-        Chunks require that the ``function`` computes the value for each event
-        independently of the other events. If it does not, for instance because it
-        divides by the mean over the sample, set a chunk size that is at least the size
-        of the largest data sample. Otherwise, the gradient is wrong. Other backends
-        ignore this argument.
+        computes the :meth:`gradient` at once. By default, this is 8192 events on a CPU,
+        while other devices, such as a GPU, process all events at once. Smaller chunks
+        take less memory and can be faster for models with many parameters. Chunks
+        require that the ``function`` computes the value for each event independently of
+        the other events. If it does not, for instance because it divides by the mean
+        over the sample, set a chunk size that is at least the size of the largest data
+        sample. Otherwise, the gradient is wrong. Other backends ignore this argument.
     :param hessian_chunk_size: Number of columns of the :meth:`hessian` to compute at a
         time. By default, this is one column on a CPU, which is fastest for all but
         small data samples and limits the memory to a few times that of the
@@ -1305,14 +1309,13 @@ class UnbinnedNLL(Estimator):
         be computed. By default, this is the backend of the ``function``, if it has a
         ``backend`` attribute, or NumPy otherwise.
     :param gradient_chunk_size: Maximum number of events over which the JAX backend
-        computes the :meth:`gradient` at once. By default, this is 25 000 events on a
-        CPU, while other devices, such as a GPU, process all events at once. Smaller
-        chunks take less memory and can be faster for models with many parameters.
-        Chunks require that the ``function`` computes the value for each event
-        independently of the other events. If it does not, for instance because it
-        divides by the mean over the sample, set a chunk size that is at least the size
-        of the largest data sample. Otherwise, the gradient is wrong. Other backends
-        ignore this argument.
+        computes the :meth:`gradient` at once. By default, this is 8192 events on a CPU,
+        while other devices, such as a GPU, process all events at once. Smaller chunks
+        take less memory and can be faster for models with many parameters. Chunks
+        require that the ``function`` computes the value for each event independently of
+        the other events. If it does not, for instance because it divides by the mean
+        over the sample, set a chunk size that is at least the size of the largest data
+        sample. Otherwise, the gradient is wrong. Other backends ignore this argument.
     :param hessian_chunk_size: Number of columns of the :meth:`hessian` to compute at a
         time. By default, this is one column on a CPU, which is fastest for all but
         small data samples and limits the memory to a few times that of the
