@@ -70,3 +70,19 @@ def test_source_code_contains_only_real_numbers(backend: str):
     src = get_source_code(create_function(EXPRESSION, backend))
     assert "1j" not in src
     assert "abs" not in src
+
+
+@pytest.mark.parametrize("exponent", [-1, -2])
+@pytest.mark.parametrize("use_cse", [False, True])
+def test_jax_differentiates_negative_powers_without_generic_power(
+    exponent: int, use_cse: bool
+):
+    jax = pytest.importorskip("jax")
+    function = create_function(
+        (x + 1) ** exponent, "jax", use_cse=use_cse, use_jit=False
+    )
+    derivative = jax.grad(lambda value: function({"x": value}))
+    assert derivative(1.0) == pytest.approx(exponent * 2.0 ** (exponent - 1))
+    # cspell:ignore eqns jaxpr
+    program = jax.make_jaxpr(derivative)(1.0)
+    assert "pow" not in {equation.primitive.name for equation in program.eqns}

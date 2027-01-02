@@ -36,6 +36,18 @@ class JaxPrinter(CustomNumPyPrinter):
     module_imports = {"jax": {"numpy as jnp"}}
     _module = "jnp"
 
+    def _print_Pow(self, expr: sp.Pow, rational: bool = False) -> str:  # ruff:ignore[non-lowercase-function-name]
+        """Print negative integer powers as a division.
+
+        SymPy prints them with a `float` exponent. JAX computes the derivative of such a
+        power with a generic power function, which is much slower than a division.
+        """
+        exponent = _to_integer(expr.exp)
+        if exponent is None or exponent >= 0:
+            return super()._print_Pow(expr, rational=rational)
+        base = f"({self._print(expr.base)})"
+        return f"(1/{base})" if exponent == -1 else f"(1/{base}**{-exponent})"
+
 
 class NumbaPrinter(CustomNumPyPrinter):
     """Print an expression as a function of scalars that Numba can compile.
