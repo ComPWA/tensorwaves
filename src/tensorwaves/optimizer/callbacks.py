@@ -4,17 +4,21 @@ from __future__ import annotations
 
 import csv
 from abc import ABC, abstractmethod
+from collections import UserList
 from datetime import datetime
+from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any
 
 import numpy as np
 import yaml
+from yaml.parser import ParserError
+from yaml.scanner import ScannerError
 
 from tensorwaves.function._backend import raise_missing_module_error
+from tensorwaves.interface import FitResult
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
-    from pathlib import Path
+    from collections.abc import Callable, Iterable, Mapping
 
     from rich.progress import Progress as RichProgress
     from rich.progress import ProgressColumn
@@ -41,7 +45,12 @@ class Callback(ABC):
     def on_optimize_start(self, logs: dict[str, Any] | None = None) -> None: ...
 
     @abstractmethod
-    def on_optimize_end(self, logs: dict[str, Any] | None = None) -> None: ...
+    def on_optimize_end(self, logs: dict[str, Any] | None = None) -> None:
+        """Called after the optimization has finished.
+
+        The optimizers in :mod:`.optimizer` provide the complete `.FitResult` under the
+        key ``"fit_result"``.
+        """
 
     @abstractmethod
     def on_iteration_end(
@@ -210,7 +219,12 @@ class TqdmProgressBar(Callback):
 
 
 class CSVSummary(Callback, Loadable):
-    """Log fit parameters and the estimator value to a CSV file."""
+    """Log fit parameters and the estimator value to a CSV file.
+
+    The last row is written once the optimization has finished. Only this row has values
+    in the columns ``minimum_valid``, ``execution_time``, and ``<parameter>_error``. Use
+    `YAMLSummary` to store a complete `.FitResult`.
+    """
 
     def __init__(
         self,
@@ -247,7 +261,12 @@ class CSVSummary(Callback, Loadable):
         self.__stream = open(self.__filename, "w", newline="")  # ruff:ignore[open-file-without-context-manager]
         self.__writer = csv.DictWriter(
             self.__stream,
-            fieldnames=list(self.__log_to_rowdict(logs)),
+            fieldnames=[
+                *self.__log_to_rowdict(logs),
+                "minimum_valid",
+                "execution_time",
+                *map(_to_error_name, logs["parameters"]),
+            ],
             quoting=csv.QUOTE_NONNUMERIC,
         )
         self.__writer.writeheader()
@@ -306,11 +325,19 @@ class CSVSummary(Callback, Loadable):
                 "iteration": self.__latest_iteration,
                 **output,
             }
+        fit_result: FitResult | None = logs.get("fit_result")
+        if fit_result is not None:
+            output["minimum_valid"] = fit_result.minimum_valid
+            output["execution_time"] = fit_result.execution_time
+            for name, error in (fit_result.parameter_errors or {}).items():
+                output[_to_error_name(name)] = error
         return output
 
     @staticmethod
     def load_latest_parameters(filename: Path | str) -> dict:
         def cast_non_numeric(value: str) -> complex | float | int | str:
+            if value in {"False", "True"}:
+                return value == "True"
             # https://docs.python.org/3/library/csv.html#csv.QUOTE_NONNUMERIC
             # does not work well for complex numbers
             try:
@@ -327,7 +354,13 @@ class CSVSummary(Callback, Loadable):
         with open(filename) as stream:
             reader = csv.DictReader(stream)
             last_line = list(reader)[-1]
-        return {name: cast_non_numeric(value) for name, value in last_line.items()}
+        return {
+            name: cast_non_numeric(value) for name, value in last_line.items() if value
+        }
+
+
+def _to_error_name(parameter_name: str) -> str:
+    return f"{parameter_name}_error"
 
 
 class TFSummary(Callback):
@@ -394,15 +427,43 @@ class TFSummary(Callback):
             self.__stream.flush()
 
 
+_SPECIFICS_SERIALIZERS: dict[
+    str,
+    tuple[type, Callable[[Any], dict[str, Any]], Callable[[dict[str, Any]], Any]],
+] = {}
+
+
+def register_specifics_serializer(
+    name: str,
+    specifics_type: type,
+    dump: Callable[[Any], dict[str, Any]],
+    load: Callable[[dict[str, Any]], Any],
+) -> None:
+    """Let `.YAMLSummary` write and load a type of `.FitResult.specifics`.
+
+    :param name: Identifier of the type in the YAML file.
+    :param specifics_type: Type of the `.FitResult.specifics` to serialize.
+    :param dump: Convert the specifics to a mapping of plain Python objects. The key
+        ``"type"`` is reserved.
+    :param load: Create an object from the mapping that was returned by ``dump``. This
+        does not have to be an instance of ``specifics_type``.
+    """
+    _SPECIFICS_SERIALIZERS[name] = (specifics_type, dump, load)
+
+
 class YAMLSummary(Callback, Loadable):
     """Write current fit parameters and the estimator value to a YAML file.
 
-    Complex-valued parameters are written as Python-like strings, such as ``1+2j``.
+    Once the optimization has finished, the file contains the complete `.FitResult`. Its
+    `~.FitResult.specifics` are only written if a serializer is registered for them with
+    `.register_specifics_serializer`. Use :meth:`load_fit_result` to load the result
+    again. Complex-valued parameters are written as Python-like strings, such as
+    ``1+2j``.
 
     :param filename: The name of output YAML file to write the logs to.
     :param step_size: The number of function calls between each log entry.
     :param git_friendly: If `True`, entries that are differ per run in reproducible
-        fits, such as ``time``, are omitted from the log.
+        fits, such as ``time`` and ``execution_time``, are omitted from the log.
     """
 
     def __init__(
@@ -424,10 +485,15 @@ class YAMLSummary(Callback, Loadable):
         self.__stream = open(self.__filename, "w")  # ruff:ignore[open-file-without-context-manager]
 
     def on_optimize_end(self, logs: dict[str, Any] | None = None) -> None:
-        if logs is None:
+        if logs is None or self.__stream is None:
             return
-        self.__dump_to_yaml(logs)
         _close_stream(self.__stream)
+        # Replace the file at once, so that it never contains a part of the fit result
+        output_path = Path(self.__filename).resolve()
+        temporary_path = output_path.with_name(f"{output_path.name}.tmp")
+        with open(temporary_path, "w") as self.__stream:
+            self.__dump_to_yaml(logs)
+        temporary_path.replace(output_path)
         self.__stream = None
 
     def on_iteration_end(
@@ -447,37 +513,124 @@ class YAMLSummary(Callback, Loadable):
     def __dump_to_yaml(self, logs: dict[str, Any]) -> None:
         _empty_file(self.__stream)
         cast_logs = dict(logs)
-        cast_logs["parameters"] = {
-            p: _cast_value(v) for p, v in logs["parameters"].items()
-        }
+        cast_logs["parameters"] = _cast_parameters(logs["parameters"])
+        fit_result = cast_logs.pop("fit_result", None)
+        if fit_result is not None:
+            cast_logs.update(_create_fit_result_entries(fit_result))
         if self.__git_friendly:
             cast_logs.pop("time", None)
+            cast_logs.pop("execution_time", None)
         yaml.dump(
             cast_logs,
             self.__stream,
             sort_keys=False,
             Dumper=_IncreasedIndent,
             default_flow_style=False,
+            width=float("inf"),
         )
 
     @staticmethod
     def load_latest_parameters(filename: Path | str) -> dict:
-        with open(filename) as stream:
-            fit_stats = yaml.load(stream, Loader=_SummaryLoader)  # ruff:ignore[unsafe-yaml-load]
-        return {
-            name: _parse_number(value) if isinstance(value, str) else value
-            for name, value in fit_stats["parameters"].items()
+        return _parse_parameters(_load_summary(filename)["parameters"])
+
+    @staticmethod
+    def load_fit_result(filename: Path | str) -> FitResult:
+        """Load the `.FitResult` of a finished optimization.
+
+        The `~.FitResult.specifics` are what the registered serializer makes of them, or
+        `None` if there is no serializer for them.
+
+        The `~.FitResult.execution_time` is NaN if the file was written with
+        ``git_friendly=True``.
+
+        Raises:
+            ValueError: If the file does not contain a complete fit result, for instance
+                because the optimization was aborted. Use :meth:`load_latest_parameters`
+                in that case.
+        """
+        try:
+            summary = _load_summary(filename)
+        except (ParserError, ScannerError):  # aborted while writing an iteration
+            summary = None
+        if summary is None or "minimum_valid" not in summary:
+            msg = (
+                f"{filename} does not contain the result of a finished optimization. Use"
+                " load_latest_parameters() to get the latest parameter values."
+            )
+            raise ValueError(msg)
+        optional_parameters = {
+            key: _parse_parameters(summary[key])
+            for key in ("parameter_errors", "initial_parameters")
+            if key in summary
         }
+        return FitResult(
+            minimum_valid=summary["minimum_valid"],
+            execution_time=summary.get("execution_time", float("nan")),
+            function_calls=summary["function_call"],
+            estimator_value=summary["estimator"]["value"],
+            parameter_values=_parse_parameters(summary["parameters"]),
+            iterations=summary.get("iterations"),
+            specifics=_load_specifics(summary.get("specifics")),
+            **optional_parameters,
+        )
 
 
-def _cast_value(value: Any) -> ParameterValue:
+def _create_fit_result_entries(fit_result: FitResult) -> dict[str, Any]:
+    """Create the log entries that are only known once the optimization has finished."""
+    entries: dict[str, Any] = {
+        "minimum_valid": fit_result.minimum_valid,
+        "execution_time": fit_result.execution_time,
+    }
+    if fit_result.iterations is not None:
+        entries["iterations"] = fit_result.iterations
+    if fit_result.parameter_errors is not None:
+        entries["parameter_errors"] = _cast_parameters(fit_result.parameter_errors)
+    if fit_result.initial_parameters is not None:
+        entries["initial_parameters"] = _cast_parameters(fit_result.initial_parameters)
+    specifics = _dump_specifics(fit_result.specifics)
+    if specifics is not None:
+        entries["specifics"] = specifics
+    return entries
+
+
+def _dump_specifics(specifics: Any) -> dict[str, Any] | None:
+    for name, (specifics_type, dump, _) in _SPECIFICS_SERIALIZERS.items():
+        if isinstance(specifics, specifics_type):
+            return {"type": name, **dump(specifics)}
+    return None
+
+
+def _load_specifics(entries: Mapping[str, Any] | None) -> Any | None:
+    if entries is None or entries["type"] not in _SPECIFICS_SERIALIZERS:
+        return None
+    _, _, load = _SPECIFICS_SERIALIZERS[entries["type"]]
+    return load({key: value for key, value in entries.items() if key != "type"})
+
+
+def _load_summary(filename: Path | str) -> dict[str, Any]:
+    with open(filename) as stream:
+        return yaml.load(stream, Loader=_SummaryLoader)  # ruff:ignore[unsafe-yaml-load]
+
+
+def _parse_parameters(parameters: Mapping[str, Any], /) -> dict[str, ParameterValue]:
+    return {
+        name: _parse_number(value) if isinstance(value, str) else value
+        for name, value in parameters.items()
+    }
+
+
+def _cast_parameters(parameters: Mapping[str, Any], /) -> dict[str, ParameterValue]:
+    return {name: _cast_value(value) for name, value in parameters.items()}
+
+
+def _cast_value(value: Any, /) -> ParameterValue:
     # cspell:ignore iscomplex
     if np.iscomplex(value) or isinstance(value, complex):
         return complex(value)
     return float(value)
 
 
-def _parse_number(value: str) -> ParameterValue:
+def _parse_number(value: str, /) -> ParameterValue:
     """Convert a string to a real number if possible and to a complex one otherwise.
 
     >>> _parse_number("1e-7")
@@ -504,6 +657,17 @@ _SummaryLoader.add_constructor(
 class _IncreasedIndent(yaml.Dumper):
     def increase_indent(self, flow: bool = False, indentless: bool = False) -> None:
         return super().increase_indent(flow, False)
+
+
+class _MatrixRow(UserList):
+    """Row of a matrix that is written on a single line."""
+
+
+def _represent_matrix_row(dumper: yaml.Dumper, row: _MatrixRow) -> yaml.SequenceNode:
+    return dumper.represent_sequence("tag:yaml.org,2002:seq", row, flow_style=True)
+
+
+_IncreasedIndent.add_representer(_MatrixRow, _represent_matrix_row)
 
 
 def _represent_complex(dumper: yaml.Dumper, value: complex) -> yaml.ScalarNode:

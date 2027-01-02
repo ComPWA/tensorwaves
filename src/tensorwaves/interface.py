@@ -208,9 +208,17 @@ class FitResult:
     - `iminuit.Minuit`
     - `scipy.optimize.OptimizeResult`
 
-    This way, you can for instance get the `~iminuit.Minuit.covariance` matrix. See also
-    :ref:`amplitude-analysis:Covariance matrix`.
+    This way, you can for instance get the correlation matrix from
+    `iminuit.Minuit.covariance`. See also :ref:`amplitude-analysis:Covariance matrix`.
+
+    A `.FitResult` that was loaded with `.YAMLSummary.load_fit_result` contains a
+    reduced object instead, such as `.MinuitSpecifics`, or `None` if no serializer is
+    registered for the optimizer. See `.register_specifics_serializer`.
     """
+    initial_parameters: dict[str, ParameterValue] | None = field(
+        default=None, validator=optional(_PARAMETER_DICT_VALIDATOR)
+    )
+    """Parameter values from which the optimization started."""
 
     @parameter_errors.validator
     def _check_parameter_errors(

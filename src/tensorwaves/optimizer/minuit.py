@@ -9,8 +9,11 @@ import time
 import warnings
 from typing import TYPE_CHECKING, Any, Literal
 
+import attrs
 import iminuit
 import numpy as np
+from attrs import field, frozen
+from iminuit.util import Matrix
 
 from tensorwaves.interface import (
     Estimator,
@@ -19,7 +22,13 @@ from tensorwaves.interface import (
     Optimizer,
     ParameterValue,
 )
-from tensorwaves.optimizer.callbacks import Callback, _create_log
+from tensorwaves.optimizer.callbacks import (
+    Callback,
+    _cast_parameters,
+    _create_log,
+    _MatrixRow,
+    register_specifics_serializer,
+)
 from tensorwaves.optimizer.parameter import ParameterFlattener
 
 if TYPE_CHECKING:
@@ -167,17 +176,21 @@ class Minuit2(Optimizer):
             parameter_values=parameter_handler.unflatten(parameter_values),
             parameter_errors=parameter_handler.unflatten(parameter_errors),
             specifics=minuit,
+            initial_parameters=_cast_parameters(initial_parameters),
         )
 
         if self.__callback is not None:
             self.__callback.on_optimize_end(
-                logs=_create_log(
-                    optimizer=type(self),
-                    estimator_type=type(estimator),
-                    estimator_value=fit_result.estimator_value,
-                    function_call=fit_result.function_calls,
-                    parameters=fit_result.parameter_values,
-                )
+                logs={
+                    **_create_log(
+                        optimizer=type(self),
+                        estimator_type=type(estimator),
+                        estimator_value=fit_result.estimator_value,
+                        function_call=fit_result.function_calls,
+                        parameters=fit_result.parameter_values,
+                    ),
+                    "fit_result": fit_result,
+                }
             )
 
         return fit_result
@@ -206,3 +219,40 @@ def _create_second_derivatives(
 def _is_valid(minuit: iminuit.Minuit) -> bool:
     """Check validity, as iminuit can accept a minimum for which the errors are NaN."""
     return minuit.valid and all(map(math.isfinite, minuit.errors))
+
+
+@frozen
+class MinuitSpecifics:
+    """Part of `iminuit.Minuit` that `.YAMLSummary` writes to file.
+
+    An `iminuit.Minuit` object cannot be restored from file, because it needs the
+    function that it minimizes.
+    """
+
+    covariance: Matrix | None = field(eq=attrs.cmp_using(eq=np.array_equal))
+    """Same as `iminuit.Minuit.covariance`."""
+
+
+def _dump_minuit(minuit: iminuit.Minuit) -> dict[str, Any]:
+    if minuit.covariance is None:
+        return {}
+    return {
+        "parameters": list(minuit.parameters),
+        "covariance": [_MatrixRow(row) for row in np.array(minuit.covariance).tolist()],
+    }
+
+
+def _load_minuit(entries: dict[str, Any]) -> MinuitSpecifics:
+    if "covariance" not in entries:
+        return MinuitSpecifics(covariance=None)
+    covariance = Matrix(tuple(entries["parameters"]))
+    covariance[...] = np.array(entries["covariance"], dtype=float)
+    return MinuitSpecifics(covariance)
+
+
+register_specifics_serializer(
+    name="iminuit.Minuit",
+    specifics_type=iminuit.Minuit,
+    dump=_dump_minuit,
+    load=_load_minuit,
+)
