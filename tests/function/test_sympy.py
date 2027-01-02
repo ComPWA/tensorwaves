@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import logging
 from typing import TYPE_CHECKING, cast
 
 import numpy as np
@@ -8,49 +7,21 @@ import pytest
 import sympy as sp
 
 from tensorwaves.function.sympy import (
-    _collect_constant_sub_expressions,
     create_function,
-    extract_constant_sub_expressions,
     fast_lambdify,
     prepare_caching,
     split_expression,
 )
+from tensorwaves.function.sympy._caching import _estimate_cost
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-
-    from _pytest.logging import LogCaptureFixture
 
 a, b, c, d, x, y, z = cast("list[sp.Symbol]", sp.symbols("a b c d x y z"))
 
 
 def create_expression(a, x, y, z) -> sp.Expr:
     return a * (x**z + 2 * y)
-
-
-def describe_collect_constant_sub_expressions():
-    @pytest.mark.parametrize(
-        ("free_symbols", "expected"),
-        [
-            ([], set()),
-            ([a], {b * (c * x**2 + d * x**2)}),
-            ([b], {a * x, c * x**2 + d * x**2}),
-            ([c], {a * x, x**2, d * x**2}),
-            ([d], {a * x, c * x**2, x**2}),
-            ([a, c, d], {x**2}),
-            ([x], set()),
-        ],
-    )
-    def it_collects_the_sub_expressions_without_free_symbols(free_symbols, expected):
-        expression = a * x + b * (c * x**2 + d * x**2)
-        sub_expressions = _collect_constant_sub_expressions(expression, free_symbols)
-        assert sub_expressions == expected
-
-    def it_does_not_collect_the_base_of_a_free_indexed_symbol():
-        p = sp.IndexedBase("p")
-        expression = p[0] * sp.exp(x) + p[1] * sp.cos(x) ** 2
-        sub_expressions = _collect_constant_sub_expressions(expression, [p[0]])
-        assert sub_expressions == {sp.exp(x), p[1] * sp.cos(x) ** 2}
 
 
 def describe_create_function():
@@ -75,41 +46,47 @@ def describe_create_function():
         func = create_function(expr, backend=backend)
         assert func.argument_order == ("M[0, 0]", "M[1, 1]")
 
-
-def describe_extract_constant_sub_expressions():
+    @pytest.mark.parametrize("factor", [1, sp.I])
     @pytest.mark.parametrize(
-        ("free_symbols", "expected_top"),
+        "backend", ["jax", "numba", "numpy", "tensorflow", "torch"]
+    )
+    def it_accepts_equal_conditions_in_several_piecewise_functions(
+        backend: str, factor: sp.Expr
+    ):
+        piecewise1 = sp.Piecewise((x, x > 1), (y, True))
+        piecewise2 = sp.Piecewise((y**2, x > 1), (x**2, True))
+        function = create_function(piecewise1 + factor * piecewise2, backend)
+        data = {"x": np.array([0.5, 2.0]), "y": np.array([3.0, 4.0])}
+        expected = np.array([3.0, 2.0]) + complex(factor) * np.array([0.25, 16.0])
+        assert pytest.approx(np.asarray(function(data))) == expected
+
+    @pytest.mark.parametrize(
+        "real_expression",
         [
-            ([], "a*x + b*(c*x**2 + d*x**2)"),
-            ([a], "a*x + f0"),
-            ([a, b], "a*x + b*f0"),
-            ([a, c], "a*x + b*(c*f1 + f0)"),
-            ([a, c, d], "a*x + b*(c*f0 + d*f0)"),
-            ([a, x], "a*x + b*(c*x**2 + d*x**2)"),
-            ([a, b, c, d, x], "a*x + b*(c*x**2 + d*x**2)"),
+            sp.arg(z),
+            sp.Piecewise((x, x > 1), (y, True)),
+            sp.Piecewise((sp.re(z), sp.im(z) > 0), (y, True)),
         ],
     )
-    def it_substitutes_the_constant_sub_expressions_by_symbols(
-        free_symbols, expected_top
+    @pytest.mark.parametrize(
+        "backend", ["jax", "numba", "numpy", "tensorflow", "torch"]
+    )
+    def it_recognizes_real_arguments_in_a_complex_expression(
+        backend: str, real_expression: sp.Expr
     ):
-        original_expression = a * x + b * (c * x**2 + d * x**2)
-        top_expression, sub_exprs = extract_constant_sub_expressions(
-            original_expression, free_symbols, fix_order=True
-        )
-        assert original_expression == top_expression.xreplace(sub_exprs)
-        assert str(top_expression) == expected_top
-
-    def it_warns_about_free_symbols_that_do_not_appear(caplog: LogCaptureFixture):
-        caplog.set_level(logging.INFO)
-        expression = a * z**2
-
-        caplog.clear()
-        extract_constant_sub_expressions(expression, free_symbols=[c])
-        assert "Symbol c does not appear in the expression" in caplog.text
-
-        caplog.clear()
-        extract_constant_sub_expressions(expression, free_symbols=[c, d])
-        assert "Symbols c, d do not appear in the expression" in caplog.text
+        expression = sp.atan2(real_expression, y) + real_expression + z
+        data = {
+            "x": np.array([0.5, 2.0]),
+            "y": np.array([3.0, 4.0]),
+            "z": np.array([1 - 2j, -3 + 1j]),
+        }
+        function = create_function(expression, backend)
+        expected = [
+            complex(expression.subs({x: x_, y: y_, z: z_}))
+            for x_, y_, z_ in zip(data["x"], data["y"], data["z"], strict=True)
+        ]
+        inputs = {name: data[name] for name in function.argument_order}
+        assert pytest.approx(np.asarray(function(inputs))) == expected
 
 
 def describe_fast_lambdify():
@@ -145,6 +122,10 @@ def describe_fast_lambdify():
         else:
             # cspell:ignore lambdifygenerated
             repr_start = "<function _lambdifygenerated"
+            if use_cse and (backend != "tensorflow" or use_jit is False):
+                repr_start = (
+                    "<tensorwaves.function.sympy._specialize.SpecializedFunction"
+                )
         if backend == "jax" and use_jit is not False:
             repr_start = "<PjitFunction of " + repr_start
             # cspell:ignore Pjit
@@ -177,7 +158,6 @@ def describe_prepare_caching():
             expression=a * sp.exp(y) + d * sp.sin(z),
             parameters={a: 1.0, d: 1.0},
             free_parameters={a, d},
-            fix_order=True,
         )
         f0, f1 = sp.symbols("f0 f1")
         assert cache_expression == a * f0 + d * f1
@@ -204,6 +184,12 @@ def describe_prepare_caching():
         m00, m11 = sp.Symbol("M[0, 0]"), sp.Symbol("M[1, 1]")
         assert cache_expression == a * m00 + f0
         assert transformer_expressions == {m00: m00, f0: sp.exp(m11)}
+
+
+def describe_estimate_cost():
+    def it_does_not_depend_on_the_order_of_the_symbols():
+        expression = a * b + a + b * x
+        assert _estimate_cost(expression, [a, b]) == _estimate_cost(expression, [b, a])
 
 
 def describe_split_expression():
@@ -233,3 +219,29 @@ def describe_split_expression():
         assert sub_expressions[f0] == a
         assert sub_expressions[f1] == x**z
         assert sub_expressions[f2] == 2 * y
+
+    def it_substitutes_equal_sub_expressions_by_one_symbol():
+        expression = sp.sin(x * y + x**2) + z * sp.cos(x * y + x**2)
+        top_expression, sub_expressions = split_expression(expression, max_complexity=3)
+        f0 = sp.Symbol("f0")
+        assert top_expression == sp.sin(f0) + z * sp.cos(f0)
+        assert sub_expressions == {f0: x * y + x**2, z: z}
+
+    def it_does_not_reuse_names_of_existing_symbols():
+        f0, f1 = sp.symbols("f0 f1")
+        top_expression, sub_expressions = split_expression(
+            f0 * sp.sin(x * y), max_complexity=1
+        )
+        assert top_expression == f0 * sp.sin(f1)
+        assert sub_expressions == {f0: f0, f1: x * y}
+
+    @pytest.mark.parametrize("max_complexity", [1, 2, 3, 5])
+    def it_does_not_split_expressions_with_bound_symbols(max_complexity: int):
+        i = sp.Symbol("i")
+        expression = x + sp.Sum(sp.sin(i * x) * y + i, (i, 1, 3))
+        function = create_function(expression, "numpy", max_complexity=max_complexity)
+        data = {"x": np.array([0.5, 1.0]), "y": np.array([0.3, 2.0])}
+        expected = data["x"] + sum(
+            np.sin(i * data["x"]) * data["y"] + i for i in range(1, 4)
+        )
+        np.testing.assert_allclose(function(data), expected)

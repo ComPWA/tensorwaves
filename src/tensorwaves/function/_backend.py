@@ -19,9 +19,7 @@ if TYPE_CHECKING:
 
 def find_function(function_name: str, backend: str) -> Callable:
     backend_modules = get_backend_modules(backend)
-    if isinstance(backend_modules, dict) and function_name in backend_modules:
-        return backend_modules[function_name]
-    if isinstance(backend_modules, (tuple, list)):
+    if isinstance(backend_modules, tuple):
         for module in backend_modules:
             if isinstance(module, dict):
                 module_dict = module
@@ -33,37 +31,34 @@ def find_function(function_name: str, backend: str) -> Callable:
     raise ValueError(msg)
 
 
-def get_backend_modules(backend: str | tuple | dict) -> str | tuple | dict:
-    """Preprocess the backend argument passed to `~sympy.utilities.lambdify.lambdify`.
+def get_backend_modules(backend: str) -> str | tuple:
+    """Get the ``modules`` argument for `~sympy.utilities.lambdify.lambdify`.
 
-    In `~sympy.utilities.lambdify.lambdify` the backend is specified via the ``modules``
-    argument. Several back-ends can be specified by passing a `tuple` or dict`.
+    This also initializes the backend. Names of other modules are returned as they are.
     """
-    if isinstance(backend, str):
-        if backend == "jax":
-            initialize("jax")
-            import jax.numpy as jnp
-            import jax.scipy as jsp
+    if backend == "jax":
+        initialize("jax")
+        import jax.numpy as jnp
+        import jax.scipy as jsp
 
-            return jnp, jsp.special
-        if backend in {"numpy", "numba"}:
-            import numpy as np
+        return jnp, jsp.special
+    if backend in {"numpy", "numba"}:
+        import numpy as np
 
-            return np, np.__dict__
-            # returning only np.__dict__ does not work well with conditionals
-        if backend == "tensorflow":
-            try:
-                tf = _initialize_tensorflow()
-                tnp = tf.experimental.numpy
-            except ImportError:  # pragma: no cover
-                raise_missing_module_error("tensorflow", extras_require="tf")
-            return tnp.__dict__, tf
-        if backend == "torch":
-            initialize("torch")
-            from tensorwaves.function._torch import get_numpy_namespace
+        return np, np.__dict__
+        # returning only np.__dict__ does not work well with conditionals
+    if backend == "tensorflow":
+        try:
+            tf = _initialize_tensorflow()
+            tnp = tf.experimental.numpy
+        except ImportError:  # pragma: no cover
+            raise_missing_module_error("tensorflow", extras_require="tf")
+        return tnp.__dict__, tf
+    if backend == "torch":
+        initialize("torch")
+        from tensorwaves.function._torch import get_numpy_namespace
 
-            return (get_numpy_namespace(),)
-
+        return (get_numpy_namespace(),)
     return backend
 
 

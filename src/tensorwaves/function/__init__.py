@@ -194,6 +194,9 @@ class ParametrizedBackendFunction(ParametrizedFunction[FunctionInput, Array]):
 def get_source_code(function: Function) -> str:
     """Get the backend source code used to compile this function.
 
+    If the code depends on the types of the arguments, this is the code for arrays of
+    real numbers.
+
     >>> import sympy as sp
     >>> from tensorwaves.function.sympy import create_function
     >>> x, y = sp.symbols("x y")
@@ -207,7 +210,9 @@ def get_source_code(function: Function) -> str:
     if subfunction := getattr(function, "function", None):
         function = subfunction
     if callable(function):
-        return inspect.getsource(function)
+        function = inspect.unwrap(function)
+        create_default = getattr(function, "create_default", None)
+        return inspect.getsource(create_default() if create_default else function)
     msg = (
         f"Cannot get source code for {Function.__name__} type {type(function).__name__}"
     )
