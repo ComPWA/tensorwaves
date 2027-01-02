@@ -49,10 +49,12 @@ def create_function(
         default, they run as a TensorFlow graph if XLA does not support them, while
         `True` raises an error in that case. Use `False` for eager execution. PyTorch
         functions are only compiled if this argument is `True`, because
-        :func:`torch.compile` requires a C++ compiler at runtime and does not generate
-        code for complex numbers. Numba functions are compiled for a single event and
-        evaluated in a parallel loop over all events. Functions that Numba cannot
-        compile this way run with NumPy.
+        :func:`torch.compile` requires a C++ compiler at runtime and can take up to a
+        minute for large models. On a CPU, this can make the function and its gradient
+        several times faster, but only with ``use_cse=True``, because
+        :func:`torch.compile` does not generate code for complex numbers. Numba
+        functions are compiled for a single event and evaluated in a parallel loop over
+        all events. Functions that Numba cannot compile this way run with NumPy.
     :param max_complexity: See :ref:`usage/faster-lambdify:Specifying complexity` and
         :doc:`compwa-report:002/index`.
 
